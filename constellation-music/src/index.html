@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Constellation Music</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; connect-src https://lrclib.net; media-src file: blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<style>
+  html,body{margin:0;height:100%;background:#05060d;color:#e8e8f5;font-family:Segoe UI,system-ui,sans-serif;overflow:hidden}
+  canvas{position:fixed;inset:0;width:100%;height:100%}
+  #glow{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 90px 8px rgba(255,90,60,.45)}
+  #bar{position:fixed;left:0;right:0;bottom:0;padding:14px 22px;display:flex;gap:12px;align-items:center;
+       background:linear-gradient(transparent,rgba(5,6,13,.92));transition:opacity .4s}
+  body.idle #bar{opacity:0}
+  button{background:#1b1d2e;color:#fff;border:1px solid #33364d;border-radius:20px;padding:8px 16px;cursor:pointer;font-size:14px}
+  button:hover{background:#2a2d45}
+  #title{flex:1;font-size:14px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  input[type=range]{flex:2;accent-color:#ff6a4d}
+  #status{position:fixed;top:14px;left:20px;font-size:13px;opacity:.55}
+</style></head>
+<body>
+<canvas id="c"></canvas><div id="glow"></div><div id="status">Open a song to begin</div>
+<div id="bar">
+  <button id="open">Open song</button>
+  <button id="lrc">Load .lrc</button>
+  <button id="play">Play</button>
+  <span id="title"></span>
+  <input id="seek" type="range" min="0" max="1000" value="0">
+</div>
+<audio id="a"></audio>
+<script src="renderer.js"></script>
+</body></html>

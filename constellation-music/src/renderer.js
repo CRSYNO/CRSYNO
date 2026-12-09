@@ -1,0 +1,133 @@
+const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const audio = document.getElementById('a');
+const $ = id => document.getElementById(id);
+let lines = [];           // {t, end, words:[{w,t0,t1,x,y}]}
+let curIdx = -1;
+
+function resize(){ cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; }
+addEventListener('resize', () => { resize(); layout(); }); resize();
+
+// ---------- LRC ----------
+function parseLrc(text){
+  const out = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const m = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+    const txt = raw.replace(/\[[^\]]*\]/g, '').trim();
+    if (!m.length || !txt) continue;
+    for (const g of m) out.push({ t: +g[1] * 60 + +g[2], text: txt });
+  }
+  out.sort((a, b) => a.t - b.t);
+  return out.map((l, i) => {
+    const end = i + 1 < out.length ? out[i + 1].t : l.t + 4;
+    const ws = l.text.split(/\s+/);
+    const dur = Math.min(end - l.t, 0.45 * ws.length + 0.8);
+    return { t: l.t, end, words: ws.map((w, k) => ({
+      w: w.replace(/[.,!?;:"()]/g, '').toLowerCase(),
+      t0: l.t + dur * k / ws.length, t1: l.t + dur * (k + 1) / ws.length })) };
+  });
+}
+
+// seeded random so each line has a stable shape
+function rng(seed){ return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+function layout(){
+  const W = innerWidth, H = innerHeight;
+  lines.forEach((ln, i) => {
+    const r = rng(i * 977 + 13);
+    let x = W * (0.2 + r() * 0.1), y = H * (0.3 + r() * 0.35);
+    const n = ln.words.length, step = (W * 0.6) / Math.max(n, 1);
+    ln.words.forEach((wd, k) => {
+      wd.x = Math.max(60, Math.min(W - 60, x + k * step * (0.7 + r() * 0.6)));
+      wd.y = Math.max(80, Math.min(H - 140, y + (r() - 0.5) * H * 0.4));
+    });
+    ln.links = [];
+    for (let k = 1; k < n; k++) ln.links.push([k - 1, k]);
+    for (let k = 0; k < n - 2; k++) if (r() < 0.35) ln.links.push([k, k + 2]);
+  });
+}
+
+function setLyrics(text){
+  lines = parseLrc(text); curIdx = -1; layout();
+  $('status').textContent = lines.length ? '' : 'No synced lyrics found - use "Load .lrc"';
+}
+
+async function fetchLyrics(name){
+  $('status').textContent = 'Looking for lyrics...';
+  try {
+    const q = encodeURIComponent(name.replace(/[-_]/g, ' '));
+    const res = await fetch('https://lrclib.net/api/search?q=' + q);
+    const list = await res.json();
+    const hit = list.find(x => x.syncedLyrics);
+    if (hit) return setLyrics(hit.syncedLyrics);
+  } catch {}
+  $('status').textContent = 'No lyrics found - use "Load .lrc"';
+}
+
+// ---------- drawing ----------
+function star(x, y, r, color){
+  ctx.fillStyle = color; ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = i * Math.PI / 4, rad = i % 2 ? r * 0.28 : r;
+    ctx.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad);
+  }
+  ctx.closePath(); ctx.fill();
+}
+
+function frame(){
+  const d = devicePixelRatio, t = audio.currentTime;
+  ctx.setTransform(d, 0, 0, d, 0, 0);
+  ctx.clearRect(0, 0, innerWidth, innerHeight);
+  let idx = -1;
+  for (let i = 0; i < lines.length; i++) if (lines[i].t <= t) idx = i; else break;
+  curIdx = idx;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
+  for (let i = Math.max(0, idx - 2); i <= Math.min(lines.length - 1, idx); i++) {
+    const ln = lines[i], age = idx - i;
+    const base = [1, 0.4, 0.15][age];
+    const fadeIn = Math.min(1, (t - ln.t) / 0.4);
+    // links appear as words are sung
+    ctx.lineWidth = 1;
+    for (const [a, b] of ln.links) {
+      const A = ln.words[a], B = ln.words[b];
+      if (t < B.t0 && age === 0) continue;
+      ctx.strokeStyle = `rgba(190,195,230,${0.35 * base})`;
+      ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
+    }
+    for (const wd of ln.words) {
+      if (age === 0 && t < wd.t0) continue;
+      const active = age === 0 && t >= wd.t0 && t < wd.t1;
+      const p = active ? Math.min(1, (t - wd.t0) / 0.15) : 0;
+      const size = 13 + (active ? 22 * p : 0);
+      if (active) {
+        const g = ctx.createRadialGradient(wd.x, wd.y, 0, wd.x, wd.y, 60);
+        g.addColorStop(0, 'rgba(255,110,90,.5)'); g.addColorStop(1, 'rgba(255,110,90,0)');
+        ctx.fillStyle = g; ctx.fillRect(wd.x - 60, wd.y - 60, 120, 120);
+      }
+      star(wd.x, wd.y, active ? 9 : 5, active ? '#ff8a73' : `rgba(220,225,255,${base})`);
+      ctx.font = `${active ? 600 : 400} ${size}px Segoe UI, system-ui, sans-serif`;
+      ctx.fillStyle = `rgba(235,236,250,${(active ? 1 : 0.8) * base * fadeIn})`;
+      ctx.fillText(wd.w, wd.x, wd.y + (active ? 26 : 16));
+    }
+  }
+  if (!audio.paused || audio.duration) $('seek').value = (t / audio.duration) * 1000 || 0;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// ---------- controls ----------
+async function openSong(){
+  const f = await window.api.openAudio(); if (!f) return;
+  audio.src = 'file:///' + f.path.replace(/\\/g, '/');
+  $('title').textContent = f.name;
+  audio.play(); $('play').textContent = 'Pause';
+  if (f.lrc) setLyrics(f.lrc); else { lines = []; fetchLyrics(f.name); }
+}
+$('open').onclick = openSong;
+$('lrc').onclick = async () => { const t = await window.api.openLrc(); if (t) setLyrics(t); };
+$('play').onclick = () => { audio.paused ? audio.play() : audio.pause(); };
+audio.onplay = () => $('play').textContent = 'Pause';
+audio.onpause = () => $('play').textContent = 'Play';
+$('seek').oninput = e => { audio.currentTime = e.target.value / 1000 * audio.duration; };
+addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); $('play').click(); } });
+let idle; addEventListener('mousemove', () => { document.body.classList.remove('idle'); clearTimeout(idle);
+  idle = setTimeout(() => audio.paused || document.body.classList.add('idle'), 3000); });
