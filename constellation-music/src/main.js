@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -6,7 +6,7 @@ const { spawn } = require('child_process');
 
 // Reads Windows' "now playing" (Chrome/YouTube, Spotify, Edge, etc.) via SMTC.
 const PS = `
-$ErrorActionPreference='SilentlyContinue'
+$ErrorActionPreference='Continue'
 Add-Type -AssemblyName System.Runtime.WindowsRuntime
 $g=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1'})[0]
 function Await($t,$r){$n=$g.MakeGenericMethod($r).Invoke($null,@($t));$n.Wait(-1)|Out-Null;$n.Result}
@@ -43,8 +43,19 @@ function startNowPlaying(win) {
       try { win.webContents.send('now-playing', JSON.parse(line)); } catch {}
     }
   });
+  let errSent = false;
+  ps.stderr.on('data', d => { if (!errSent) { errSent = true; try { win.webContents.send('np-error', String(d).slice(0, 300)); } catch {} } });
+  ps.on('error', err => { try { win.webContents.send('np-error', String(err)); } catch {} });
   ps.on('exit', () => { ps = null; });
 }
+// Lyrics are fetched here (not in the page) so CORS/CSP can't block them
+ipcMain.handle('search-lyrics', async (e, q) => {
+  try {
+    const r = await net.fetch('https://lrclib.net/api/search?' + q, { headers: { 'User-Agent': 'SynoMusic/1.0' } });
+    if (!r.ok) return [];
+    return (await r.json()).slice(0, 20).map(x => ({ duration: x.duration, syncedLyrics: x.syncedLyrics, plainLyrics: x.plainLyrics }));
+  } catch { return []; }
+});
 app.on('quit', () => ps && ps.kill());
 ipcMain.handle('set-on-top', (e, v) => { BrowserWindow.fromWebContents(e.sender).setAlwaysOnTop(!!v); });
 ipcMain.handle('start-now-playing', e => { startNowPlaying(BrowserWindow.fromWebContents(e.sender)); return process.platform === 'win32'; });

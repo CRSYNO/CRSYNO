@@ -89,22 +89,40 @@ function setLyrics(text){
   $('status').textContent = lines.length ? '' : 'No synced lyrics found - use "Load .lrc"';
 }
 
-async function fetchLyrics(name, artist){
-  $('status').textContent = 'Looking for lyrics...';
-  const clean = s => s.replace(/\(.*?\)|\[.*?\]/g, '').replace(/official\s*(music\s*)?(video|audio)|lyrics?|\bhd\b|\bhq\b|- topic/gi, '').replace(/\s+/g, ' ').trim();
-  try {
-    let tries = [];
-    if (artist) tries.push('track_name=' + encodeURIComponent(clean(name)) + '&artist_name=' + encodeURIComponent(clean(artist)));
-    tries.push('q=' + encodeURIComponent(clean((artist ? artist + ' ' : '') + name).replace(/[-_]/g, ' ')));
-    tries.push('q=' + encodeURIComponent(clean(name).replace(/[-_]/g, ' ')));   // YouTube titles are often "Artist - Song"
-    for (const q of tries) {
-      const res = await fetch('https://lrclib.net/api/search?' + q);
-      const hit = (await res.json()).find(x => x.syncedLyrics);
-      if (hit) { setLyrics(hit.syncedLyrics); return; }
+let fetchToken = 0;
+async function fetchLyrics(name, artist, dur){
+  const token = ++fetchToken, enc = encodeURIComponent;
+  $('status').textContent = 'Finding lyrics...';
+  const clean = s => (s || '').replace(/\(.*?\)|\[.*?\]/g, '').replace(/official\s*(music\s*)?(video|audio)|lyrics?|\bhd\b|\bhq\b|\s-\sTopic|\s*VEVO/gi, '').replace(/\s+/g, ' ').trim();
+  const n = clean(name), a = clean(artist), tries = [];
+  const parts = n.split(/\s[-\u2013\u2014]\s/);                      // YouTube: "Artist - Song"
+  if (parts.length >= 2) tries.push('track_name=' + enc(parts.slice(1).join(' ')) + '&artist_name=' + enc(parts[0]));
+  if (a) tries.push('track_name=' + enc(n) + '&artist_name=' + enc(a));
+  tries.push('q=' + enc((a + ' ' + n).trim()));
+  tries.push('q=' + enc(n));
+  let plain = null;
+  for (const q of tries) {
+    const list = await window.api.searchLyrics(q);
+    if (token !== fetchToken) return;                                 // track changed meanwhile
+    const synced = list.filter(x => x.syncedLyrics);
+    if (synced.length) {
+      if (dur > 0) synced.sort((x, y) => Math.abs((x.duration || 0) - dur) - Math.abs((y.duration || 0) - dur));
+      setLyrics(synced[0].syncedLyrics);
+      $('status').textContent = 'Lyrics synced';
+      return;
     }
-  } catch {}
+    if (!plain) plain = list.find(x => x.plainLyrics);
+  }
+  if (plain) {                                                        // no timestamps: spread lines across the song
+    const ls = plain.plainLyrics.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+    const total = dur > 0 ? dur : (plain.duration || 200), start = Math.min(12, total * 0.06), step = (total - start - 6) / ls.length;
+    const fmt = t => `[${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(2).padStart(5, '0')}]`;
+    setLyrics(ls.map((l, i) => fmt(start + i * step) + l).join('\n'));
+    $('status').textContent = 'Lyrics found (timing approximate)';
+    return;
+  }
   lines = [];
-  $('status').textContent = 'No synced lyrics found for this track';
+  $('status').textContent = 'No lyrics found for this song';
 }
 
 // ---------- drawing ----------
@@ -238,23 +256,37 @@ function pickSession(list){
   if (playing.length) return playing.sort((a, b) => b.updated - a.updated)[0];   // newest playing wins
   return live.find(s => s.title + '|' + s.artist === sys.key) || live[0];
 }
+let prevRaw = '';
+let lastSeen = Date.now(), noSession = 0;
+window.api.onNpError(e => { $('status').textContent = 'Media detection error: ' + e; });
 window.api.onNowPlaying(list => {
   if (!sysMode) return;
   if (!Array.isArray(list)) list = [list];
   refreshSources(list);
   const d = pickSession(list);
-  if (!d) { $('title').textContent = ''; return; }
-  const now = Date.now();
-  let pos = d.pos;
-  if (d.playing && d.updated) pos += Math.max(0, Math.min(now - d.updated, 5000)) / 1000;
-  if (Math.abs(getTime() - offset - pos) > 0.35 || sys.playing !== d.playing) { sys.base = pos; sys.wall = now; }
-  sys.playing = d.playing;
-  const key = d.title + '|' + d.artist;
-  if (key !== sys.key) {
-    sys.key = key; sys.base = pos; sys.wall = now; lines = [];
-    $('title').textContent = (d.artist ? d.artist + ' - ' : '') + d.title;
-    fetchLyrics(d.title, d.artist);
+  if (!d) {
+    $('title').textContent = '';
+    if (++noSession > 6) $('status').textContent = 'No music detected. Press play in Chrome, YouTube, Spotify...';
+    return;
   }
+  noSession = 0;
+  const now = Date.now();
+  const key = d.title + '|' + d.artist;
+  const src = friendly(d.app).split(' (')[0];
+  // "updated" can be missing/garbage for some sources: only trust it when it is sane
+  const upd = (d.updated > now - 3600000 && d.updated <= now + 5000) ? d.updated : now;
+  const raw = d.pos + '|' + d.updated + '|' + d.playing;
+  const fresh = raw !== prevRaw; prevRaw = raw;                       // the source gave us new timing info
+  const reported = d.pos + (d.playing ? Math.max(0, now - upd) / 1000 : 0);
+  if (key !== sys.key) {
+    sys.key = key; sys.base = reported; sys.wall = now; sys.playing = d.playing; lines = [];
+    $('title').textContent = (d.artist ? d.artist + ' - ' : '') + d.title + '  [' + src + ']';
+    fetchLyrics(d.title, d.artist, d.dur);
+    return;
+  }
+  const cur = sys.playing ? sys.base + (now - sys.wall) / 1000 : sys.base;
+  if (sys.playing !== d.playing) { sys.base = reported; sys.wall = now; sys.playing = d.playing; }
+  else if (fresh && Math.abs(cur - reported) > 1.2) { sys.base = reported; sys.wall = now; }   // seek or real drift only
 });
 
 // ---------- settings panel wiring ----------
@@ -273,3 +305,16 @@ $('gear').onclick = () => $('panel').classList.toggle('open');
 $('closep').onclick = () => $('panel').classList.remove('open');
 $('reset').onclick = () => { S = Object.assign({}, DEF); setOffset(0); applySettings(); };
 applySettings();
+
+// ---------- offset, fullscreen, shortcuts, auto start ----------
+$('offm').onclick = () => setOffset(offset - 0.25);
+$('offp').onclick = () => setOffset(offset + 0.25);
+$('fs').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+addEventListener('keydown', e => {
+  if (e.key === '[') setOffset(offset - 0.25);
+  if (e.key === ']') setOffset(offset + 0.25);
+  if (e.key === 'f' || e.key === 'F11') $('fs').click();
+});
+setOffset(offset);
+// start in Now Playing mode automatically (Windows)
+window.api.startNowPlaying().then(ok => { if (ok) $('np').click(); });
