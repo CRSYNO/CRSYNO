@@ -25,7 +25,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" constellation-music/dist/*.exe \
+          gh release create "v1.0.${{ github.run_number }}" dist/*.exe \
             --repo "${{ github.repository }}" --target "${{ github.sha }}" \
             --title "Syno Music v1.0.${{ github.run_number }} (Windows)" \
             --notes "Windows app. Download the portable .exe (no install) or the Setup .exe (installer). Windows may show a SmartScreen warning because the app is not code-signed: click More info, then Run anyway."
