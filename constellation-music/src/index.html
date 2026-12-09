@@ -24,6 +24,10 @@
   .sw{display:inline-block;width:26px;height:26px;border-radius:50%;margin:0 6px 6px 0;cursor:pointer;border:2px solid transparent}
   .sw:hover{border-color:#fff} .row{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px}
   body.nobrand #brand{display:none}
+  body.fs #bar{justify-content:flex-end} body.fs #bar>*:not(#gear){display:none} body.fs #brand,body.fs #status{display:none}
+  #hold{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);padding:10px 18px;border-radius:20px;background:rgba(14,15,26,.9);
+        border:1px solid #33364d;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:6;min-width:200px;text-align:center}
+  #hold.on{opacity:1} #hold i{display:block;height:3px;margin-top:8px;border-radius:2px;background:var(--accent,#ff6a4d);width:0}
   #pz{position:fixed;inset:0;pointer-events:none;display:flex;align-items:center;justify-content:center;opacity:0;
       background:rgba(5,6,13,.5);transition:opacity .45s ease;z-index:3}
   #pz span{font-size:44px;letter-spacing:6px;color:rgba(255,255,255,.85);text-shadow:0 0 30px var(--accent,#ff6a4d);transform:scale(.8);transition:transform .45s ease}
@@ -31,7 +35,7 @@
   body.paused #glow{filter:saturate(.4) brightness(.7)}
 </style></head>
 <body>
-<canvas id="c"></canvas><div id="glow"></div><div id="pz"><span>&#10074;&#10074;</span></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status"></div>
+<canvas id="c"></canvas><div id="glow"></div><div id="hold"><span data-i="holdesc"></span><i id="holdbar"></i></div><div id="pz"><span>&#10074;&#10074;</span></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status"></div>
 <div id="bar">
   <button id="open" data-i="open"></button>
   <button id="lrc" data-i="lrc"></button>
@@ -54,6 +58,10 @@
   <label><span data-i="textsize"></span>: <span id="fsv"></span></label><input type="range" id="fscale" min="0.7" max="1.8" step="0.05">
   <label><span data-i="glow"></span>: <span id="glv"></span></label><input type="range" id="glow2" min="0" max="2" step="0.1">
   <label><span data-i="motion"></span>: <span id="mov"></span></label><input type="range" id="motion" min="0" max="2" step="0.1">
+  <label data-i="linestyle"></label>
+  <select id="lstyle"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="wavy">Wavy</option><option value="auto">Auto (changes per line)</option></select>
+  <label><span data-i="linewidth"></span>: <span id="lwv"></span></label><input type="range" id="lwidth" min="0.5" max="3" step="0.1">
+  <div class="row"><input type="checkbox" id="autolight"><span data-i="autolight"></span></div>
   <div class="row"><input type="checkbox" id="stars"><span data-i="stars"></span></div>
   <div class="row"><input type="checkbox" id="brandchk"><span data-i="logo"></span></div>
   <div class="row"><input type="checkbox" id="ontop"><span data-i="ontop"></span></div>

@@ -57,6 +57,7 @@ ipcMain.handle('search-lyrics', async (e, q) => {
   } catch { return []; }
 });
 app.on('quit', () => ps && ps.kill());
+ipcMain.handle('set-fullscreen', (e, v) => { BrowserWindow.fromWebContents(e.sender).setFullScreen(!!v); });
 ipcMain.handle('set-on-top', (e, v) => { BrowserWindow.fromWebContents(e.sender).setAlwaysOnTop(!!v); });
 ipcMain.handle('start-now-playing', e => { startNowPlaying(BrowserWindow.fromWebContents(e.sender)); return process.platform === 'win32'; });
 
@@ -66,6 +67,9 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js') }
   });
   win.loadFile(path.join(__dirname, 'index.html'));
+  win.on('enter-full-screen', () => win.webContents.send('fullscreen', true));
+  win.on('leave-full-screen', () => win.webContents.send('fullscreen', false));
+  win.webContents.on('before-input-event', (e, input) => { if (input.key === 'F11') e.preventDefault(); });
 }
 
 ipcMain.handle('open-audio', async () => {

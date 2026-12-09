@@ -4,6 +4,8 @@ contextBridge.exposeInMainWorld('api', {
   openLrc: () => ipcRenderer.invoke('open-lrc'),
   searchLyrics: q => ipcRenderer.invoke('search-lyrics', q),
   onNpError: cb => ipcRenderer.on('np-error', (_, d) => cb(d)),
+  setFullscreen: v => ipcRenderer.invoke('set-fullscreen', v),
+  onFullscreen: cb => ipcRenderer.on('fullscreen', (_, v) => cb(v)),
   setOnTop: v => ipcRenderer.invoke('set-on-top', v),
   startNowPlaying: () => ipcRenderer.invoke('start-now-playing'),
   onNowPlaying: cb => ipcRenderer.on('now-playing', (_, d) => cb(d))

@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 let lines = [];           // {t, end, words:[{w,t0,t1,x,y}]}
 let curIdx = -1;
 // ---------- settings ----------
-const DEF = { lang: 'auto', accent: '#ff6a4d', fontScale: 1, glow: 1, motion: 1, stars: true, brand: true, onTop: false, source: 'auto' };
+const DEF = { lineStyle: 'auto', lineW: 1.2, autoLight: false, lang: 'auto', accent: '#ff6a4d', fontScale: 1, glow: 1, motion: 1, stars: true, brand: true, onTop: false, source: 'auto' };
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('settings') || '{}'));
 let AC = {};
 const FONT = "'Segoe UI','Noto Sans','Yu Gothic UI','Microsoft YaHei UI','Malgun Gothic','Nirmala UI','Leelawadee UI',system-ui,sans-serif";
@@ -23,15 +23,19 @@ function applyLang(){
   if (!sys.key && !lines.length) $('status').textContent = t_(sysMode ? 'waiting' : 'begin');
 }
 function hex2rgb(h){ const n = parseInt(h.slice(1), 16); return { r: n >> 16, g: (n >> 8) & 255, b: n & 255 }; }
-function applySettings(){
-  localStorage.setItem('settings', JSON.stringify(S));
-  const c = hex2rgb(S.accent);
+function setAccent(c){
   AC = { ...c, light: `rgb(${Math.round(c.r + (255 - c.r) * .3)},${Math.round(c.g + (255 - c.g) * .3)},${Math.round(c.b + (255 - c.b) * .3)})` };
   $('glow').style.boxShadow = `inset 0 0 90px 8px rgba(${c.r},${c.g},${c.b},${0.45 * S.glow})`;
+}
+function hsl2rgb(h){ const f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (0.6 - 0.35 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return { r: f(0), g: f(8), b: f(4) }; }
+function applySettings(){
+  localStorage.setItem('settings', JSON.stringify(S));
+  setAccent(hex2rgb(S.accent));
   document.documentElement.style.setProperty('--accent', S.accent);
   document.querySelectorAll('input[type=range]').forEach(i => i.style.accentColor = S.accent);
   document.body.classList.toggle('nobrand', !S.brand);
   window.api.setOnTop(S.onTop);
+  $('lstyle').value = S.lineStyle; $('lwidth').value = S.lineW; $('lwv').textContent = S.lineW; $('autolight').checked = S.autoLight;
   $('accent').value = S.accent; $('fscale').value = S.fontScale; $('glow2').value = S.glow; $('motion').value = S.motion;
   $('stars').checked = S.stars; $('brandchk').checked = S.brand; $('ontop').checked = S.onTop;
   applyLang();
@@ -171,6 +175,7 @@ function frame(){
   const playing = sysMode ? sys.playing : !audio.paused;
   if (playing) animT += dt;
   document.body.classList.toggle('paused', !playing && !!(sys.key || audio.src));
+  if (S.autoLight) { setAccent(hsl2rgb((animT * 14) % 360)); document.documentElement.style.setProperty('--accent', AC.light); }
   const d = devicePixelRatio, t = getTime();
   ctx.setTransform(d, 0, 0, d, 0, 0);
   ctx.clearRect(0, 0, innerWidth, innerHeight);
@@ -212,16 +217,26 @@ function frame(){
       const ax = A.x + A.dx, ay = A.y + A.dy, bx = B.x + B.dx, by = B.y + B.dy;
       const ex = ax + (bx - ax) * lp, ey = ay + (by - ay) * lp;
       const drawing = lp < 0.98;                                   // line is still being drawn: extra bright
+      const style = S.lineStyle === 'auto' ? ['solid', 'wavy', 'dashed', 'dotted'][(i + a) % 4] : S.lineStyle;
       ctx.save();
-      ctx.shadowColor = `rgba(${AC.r},${AC.g},${AC.b},${Math.min(1, 0.9 * base * S.glow)})`;
-      ctx.shadowBlur = (drawing ? 18 : 9) * S.glow;
-      ctx.strokeStyle = drawing ? AC.light : `rgba(205,210,245,${0.5 * base})`; ctx.lineWidth = drawing ? 2 : 1.3;
-      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.shadowColor = `rgba(${AC.r},${AC.g},${AC.b},${Math.min(1, 0.95 * base * S.glow)})`;
+      ctx.shadowBlur = (drawing ? 22 : 12) * S.glow;
+      ctx.strokeStyle = drawing ? AC.light : `rgba(225,228,250,${0.78 * base})`;
+      ctx.lineWidth = (drawing ? 2.6 : 1.7) * S.lineW; ctx.lineCap = 'round';
+      if (style === 'dashed') { ctx.setLineDash([10 * S.lineW, 8]); ctx.lineDashOffset = -sec * 16; }
+      if (style === 'dotted') { ctx.setLineDash([0.1, 7 * S.lineW + 3]); ctx.lineWidth *= 1.6; ctx.lineDashOffset = -sec * 10; }
+      ctx.beginPath(); ctx.moveTo(ax, ay);
+      if (style === 'wavy') {
+        const len = Math.hypot(ex - ax, ey - ay), nx = -(ey - ay) / (len || 1), ny = (ex - ax) / (len || 1), N = Math.max(6, Math.round(len / 10));
+        for (let n = 1; n <= N; n++) { const u = n / N, o = Math.sin(u * len / 14 - sec * 3) * 4.5 * Math.sin(Math.PI * u);
+          ctx.lineTo(ax + (ex - ax) * u + nx * o, ay + (ey - ay) * u + ny * o); }
+      } else ctx.lineTo(ex, ey);
+      ctx.stroke(); ctx.setLineDash([]);
       if (lp > 0.98 && base > 0.3) {                              // light pulse travelling along the line
         const u = (sec * 0.45 + (a * 0.31 + b * 0.17 + i * 0.13)) % 1;
         const px = ax + (bx - ax) * u, py = ay + (by - ay) * u;
-        ctx.shadowBlur = 14 * S.glow; ctx.fillStyle = `rgba(255,255,255,${0.85 * base})`;
-        ctx.beginPath(); ctx.arc(px, py, 1.9, 0, 6.283); ctx.fill();
+        ctx.shadowBlur = 16 * S.glow; ctx.fillStyle = `rgba(255,255,255,${0.9 * base})`;
+        ctx.beginPath(); ctx.arc(px, py, 2.3, 0, 6.283); ctx.fill();
       }
       ctx.restore();
     }
@@ -335,6 +350,9 @@ window.api.onNowPlaying(list => {
   const e = document.createElement('span'); e.className = 'sw'; e.style.background = c;
   e.onclick = () => { S.accent = c; applySettings(); }; $('sws').appendChild(e);
 });
+$('lstyle').onchange = e => { S.lineStyle = e.target.value; applySettings(); };
+$('lwidth').oninput = e => { S.lineW = parseFloat(e.target.value); applySettings(); };
+$('autolight').onchange = e => { S.autoLight = e.target.checked; applySettings(); };
 $('lang').onchange = e => { S.lang = e.target.value; applySettings(); };
 const bind = (id, key, conv = parseFloat) => $(id).oninput = e => { S[key] = conv(e.target.value); applySettings(); };
 bind('accent', 'accent', v => v); bind('fscale', 'fontScale'); bind('glow2', 'glow'); bind('motion', 'motion');
@@ -351,11 +369,24 @@ applySettings();
 // ---------- offset, fullscreen, shortcuts, auto start ----------
 $('offm').onclick = () => setOffset(offset - 0.25);
 $('offp').onclick = () => setOffset(offset + 0.25);
-$('fs').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+let isFs = false;
+const setFs = v => window.api.setFullscreen(v);
+$('fs').onclick = () => setFs(!isFs);
+window.api.onFullscreen(v => { isFs = v; document.body.classList.toggle('fs', v); $('panel').classList.remove('open'); });
+// hold ESC for 1.2s to leave full screen (a quick tap only shows the hint)
+let escTimer = null, escStart = 0, escRaf = 0;
+function escCancel(){ clearTimeout(escTimer); cancelAnimationFrame(escRaf); escTimer = null; $('holdbar').style.width = '0'; setTimeout(() => !escTimer && $('hold').classList.remove('on'), 1200); }
+addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !isFs || e.repeat || escTimer) return;
+  $('hold').classList.add('on'); escStart = performance.now();
+  const step = () => { $('holdbar').style.width = Math.min(100, (performance.now() - escStart) / 12) + '%'; escRaf = requestAnimationFrame(step); };
+  step(); escTimer = setTimeout(() => { escCancel(); setFs(false); }, 1200);
+});
+addEventListener('keyup', e => { if (e.key === 'Escape' && escTimer) escCancel(); });
 addEventListener('keydown', e => {
   if (e.key === '[') setOffset(offset - 0.25);
   if (e.key === ']') setOffset(offset + 0.25);
-  if (e.key === 'f' || e.key === 'F11') $('fs').click();
+  if ((e.key === 'f' || e.key === 'F11') && !isFs) setFs(true);
 });
 setOffset(offset);
 // start in Now Playing mode automatically (Windows)
