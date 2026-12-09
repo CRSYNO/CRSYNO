@@ -2,6 +2,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('api', {
   openAudio: () => ipcRenderer.invoke('open-audio'),
   openLrc: () => ipcRenderer.invoke('open-lrc'),
+  fetchJson: u => ipcRenderer.invoke('fetch-json', u),
   searchLyrics: q => ipcRenderer.invoke('search-lyrics', q),
   onNpError: cb => ipcRenderer.on('np-error', (_, d) => cb(d)),
   setFullscreen: v => ipcRenderer.invoke('set-fullscreen', v),

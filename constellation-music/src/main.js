@@ -51,10 +51,19 @@ function startNowPlaying(win) {
 // Lyrics are fetched here (not in the page) so CORS/CSP can't block them
 ipcMain.handle('search-lyrics', async (e, q) => {
   try {
-    const r = await net.fetch('https://lrclib.net/api/search?' + q, { headers: { 'User-Agent': 'SynoMusic/1.0' } });
+    const r = await net.fetch('https://lrclib.net/api/search?' + q, { headers: { 'User-Agent': 'SynoMusic/1.0' }, signal: AbortSignal.timeout(9000) });
     if (!r.ok) return [];
     return (await r.json()).slice(0, 20).map(x => ({ duration: x.duration, syncedLyrics: x.syncedLyrics, plainLyrics: x.plainLyrics }));
   } catch { return []; }
+});
+// JSON fetch for the lyric sources the app uses (allow-listed hosts only)
+ipcMain.handle('fetch-json', async (e, url) => {
+  try {
+    const u = new URL(url);
+    if (!['lrclib.net', 'api.lyrics.ovh'].includes(u.hostname)) return null;
+    const r = await net.fetch(url, { headers: { 'User-Agent': 'SynoMusic/1.0' }, signal: AbortSignal.timeout(9000) });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
 });
 app.on('quit', () => ps && ps.kill());
 ipcMain.handle('set-fullscreen', (e, v) => { BrowserWindow.fromWebContents(e.sender).setFullScreen(!!v); });

@@ -118,41 +118,71 @@ function setLyrics(text){
   $('status').textContent = lines.length ? '' : 'No synced lyrics found - use "Load .lrc"';
 }
 
-let fetchToken = 0;
-async function fetchLyrics(name, artist, dur){
-  const token = ++fetchToken, enc = encodeURIComponent;
-  $('status').textContent = t_('finding');
-  const clean = s => (s || '').replace(/\(.*?\)|\[.*?\]/g, '').replace(/official\s*(music\s*)?(video|audio)|lyrics?|\bhd\b|\bhq\b|\s-\sTopic|\s*VEVO/gi, '').replace(/\s+/g, ' ').trim();
-  const n = clean(name), a = clean(artist), tries = [];
-  const parts = n.split(/\s[-\u2013\u2014]\s/);                      // YouTube: "Artist - Song"
-  if (parts.length >= 2) tries.push('track_name=' + enc(parts.slice(1).join(' ')) + '&artist_name=' + enc(parts[0]));
-  if (a) tries.push('track_name=' + enc(n) + '&artist_name=' + enc(a));
-  tries.push('q=' + enc((a + ' ' + n).trim()));
-  tries.push('q=' + enc(n));
+let fetchToken = 0, lastTrack = null;
+const cacheGet = k => { try { return (JSON.parse(localStorage.getItem('lyr') || '{}'))[k]; } catch { return null; } };
+function cacheSet(k, v){ try { const c = JSON.parse(localStorage.getItem('lyr') || '{}'); c[k] = v;
+  const ks = Object.keys(c); if (ks.length > 80) delete c[ks[0]]; localStorage.setItem('lyr', JSON.stringify(c)); } catch {} }
+const fmtTs = t => `[${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(2).padStart(5, '0')}]`;
+function spread(plain, dur){                                          // no timestamps: spread lines across the song
+  const ls = plain.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
+  const total = dur > 0 ? dur : 200, start = Math.min(12, total * 0.06), step = (total - start - 6) / Math.max(1, ls.length);
+  return ls.map((l, i) => fmtTs(start + i * step) + l).join('\n');
+}
+async function fetchLyrics(name, artist, dur, retry = 0){
+  lastTrack = { name, artist, dur };
+  const token = ++fetchToken, enc = encodeURIComponent, key = (artist + '|' + name).toLowerCase();
+  const cached = cacheGet(key);
+  if (cached) { setLyrics(cached); $('status').textContent = t_('synced'); return; }
+  $('status').textContent = retry ? t_('finding') + ' (' + retry + ')' : t_('finding');
+  const clean = s => (s || '')
+    .replace(/\(.*?\)|\[.*?\]|\{.*?\}/g, ' ')
+    .replace(/\s[-\u2013\u2014|]\s*(\d{4}\s*)?(remaster(ed)?|live|remix|radio edit|single version|acoustic|explicit|clean).*$/i, '')
+    .replace(/\b(feat|ft|featuring)\.?\s.*$/i, '')
+    .replace(/official\s*(music\s*)?(video|audio)|lyric\s*video|lyrics?|\bhd\b|\bhq\b|\b4k\b|\bmv\b|\s-\sTopic|\s*VEVO/gi, '')
+    .replace(/\s+/g, ' ').trim();
+  const n = clean(name), a = clean(artist).split(/\s*(?:,|&| x |;)\s*/i)[0];
+  const parts = n.split(/\s[-\u2013\u2014]\s/);                       // YouTube: "Artist - Song"
+  const combos = [];                                                  // [artist, track] guesses
+  if (a) combos.push([a, n]);
+  if (parts.length >= 2) combos.push([parts[0], parts.slice(1).join(' ')]);
+  if (a && parts.length >= 2) combos.push([a, parts.slice(1).join(' ')]);
+  const tries = combos.map(([ar, tr]) => 'track_name=' + enc(tr) + '&artist_name=' + enc(ar));
+  tries.push('q=' + enc((a + ' ' + n).trim()), 'q=' + enc(n));
+  const found = (lrc, plainText) => { /* returns true when something was shown */
+    if (lrc) { setLyrics(lrc); cacheSet(key, lrc); $('status').textContent = t_('synced'); return true; }
+    return false; };
   let plain = null;
+  // 1) exact match (best timing)
+  for (const [ar, tr] of combos) {
+    const o = await window.api.fetchJson('https://lrclib.net/api/get?artist_name=' + enc(ar) + '&track_name=' + enc(tr) + (dur > 0 ? '&duration=' + Math.round(dur) : ''));
+    if (token !== fetchToken) return;
+    if (o && o.syncedLyrics && found(o.syncedLyrics)) return;
+    if (o && o.plainLyrics && !plain) plain = o.plainLyrics;
+  }
+  // 2) searches
   for (const q of tries) {
     const list = await window.api.searchLyrics(q);
-    if (token !== fetchToken) return;                                 // track changed meanwhile
+    if (token !== fetchToken) return;
     const synced = list.filter(x => x.syncedLyrics);
     if (synced.length) {
       if (dur > 0) synced.sort((x, y) => Math.abs((x.duration || 0) - dur) - Math.abs((y.duration || 0) - dur));
-      setLyrics(synced[0].syncedLyrics);
-      $('status').textContent = t_('synced');
-      return;
+      if (found(synced[0].syncedLyrics)) return;
     }
-    if (!plain) plain = list.find(x => x.plainLyrics);
+    if (!plain) { const p = list.find(x => x.plainLyrics); if (p) plain = p.plainLyrics; }
   }
-  if (plain) {                                                        // no timestamps: spread lines across the song
-    const ls = plain.plainLyrics.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
-    const total = dur > 0 ? dur : (plain.duration || 200), start = Math.min(12, total * 0.06), step = (total - start - 6) / ls.length;
-    const fmt = t => `[${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(2).padStart(5, '0')}]`;
-    setLyrics(ls.map((l, i) => fmt(start + i * step) + l).join('\n'));
-    $('status').textContent = t_('approx');
-    return;
+  // 3) unsynced fallbacks, timing estimated
+  if (!plain) for (const [ar, tr] of combos) {
+    const o = await window.api.fetchJson('https://api.lyrics.ovh/v1/' + enc(ar) + '/' + enc(tr));
+    if (token !== fetchToken) return;
+    if (o && o.lyrics) { plain = o.lyrics; break; }
   }
+  if (plain) { setLyrics(spread(plain, dur)); $('status').textContent = t_('approx'); return; }
   lines = [];
-  $('status').textContent = t_('nolyrics');
+  $('status').textContent = t_('nolyrics') + ' - ' + t_('retry');
+  if (retry < 3) setTimeout(() => { if (token === fetchToken) fetchLyrics(name, artist, dur, retry + 1); }, [8000, 20000, 45000][retry]);
 }
+$('status').onclick = () => { if (lastTrack) fetchLyrics(lastTrack.name, lastTrack.artist, lastTrack.dur); };
+$('status').style.cursor = 'pointer';
 
 // ---------- drawing ----------
 function star(x, y, r, color){
