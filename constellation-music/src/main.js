@@ -50,7 +50,7 @@ ipcMain.handle('start-now-playing', e => { startNowPlaying(BrowserWindow.fromWeb
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: 1200, height: 750, backgroundColor: '#05060d', autoHideMenuBar: true,
+    width: 1200, height: 750, backgroundColor: '#05060d', title: 'Syno Music', icon: path.join(__dirname, 'logo.png'), autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js') }
   });
   win.loadFile(path.join(__dirname, 'index.html'));

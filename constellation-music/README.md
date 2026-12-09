@@ -1,4 +1,4 @@
-# Constellation Music
+# Syno Music
 
 A music player where synced lyrics appear as a constellation: each word is a star, lines connect them, and the current word glows. 
 

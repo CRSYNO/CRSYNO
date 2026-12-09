@@ -1,17 +1,27 @@
 {
-  "name": "constellation-music",
+  "name": "syno-music",
   "version": "1.0.0",
-  "description": "Music player with constellation-style synced lyrics",
+  "description": "Syno Music - constellation-style synced lyrics player",
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win portable nsis"
   },
   "build": {
-    "appId": "com.crsyno.constellationmusic",
-    "productName": "Constellation Music",
-    "files": ["src/**/*", "package.json"],
-    "win": { "target": ["portable", "nsis"] }
+    "appId": "com.crsyno.synomusic",
+    "productName": "Syno Music",
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "nsis"
+      ],
+      "icon": "build/icon.png"
+    }
   },
   "devDependencies": {
     "electron": "^33.0.0",

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Constellation Music</title>
+<html><head><meta charset="utf-8"><title>Syno Music</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; connect-src https://lrclib.net; media-src file: blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
 <style>
   html,body{margin:0;height:100%;background:#05060d;color:#e8e8f5;font-family:Segoe UI,system-ui,sans-serif;overflow:hidden}
@@ -12,10 +12,14 @@
   button:hover{background:#2a2d45}
   #title{flex:1;font-size:14px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   input[type=range]{flex:2;accent-color:#ff6a4d}
-  #status{position:fixed;top:14px;left:20px;font-size:13px;opacity:.55}
+  #brand{position:fixed;top:16px;left:20px;display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:.5px;animation:fadein 1.2s ease both}
+  #brand img{width:40px;height:40px;border-radius:50%;object-fit:cover;box-shadow:0 0 14px rgba(255,110,90,.6);animation:bob 4s ease-in-out infinite}
+  @keyframes bob{50%{transform:translateY(-3px)}} @keyframes fadein{from{opacity:0;transform:translateY(-8px)}}
+  #bar button{transition:background .25s,transform .15s} #bar button:active{transform:scale(.94)}
+  #status{position:fixed;top:68px;left:22px;transition:opacity .5s;font-size:13px;opacity:.55}
 </style></head>
 <body>
-<canvas id="c"></canvas><div id="glow"></div><div id="status">Open a song to begin</div>
+<canvas id="c"></canvas><div id="glow"></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status">Open a song to begin</div>
 <div id="bar">
   <button id="open">Open song</button>
   <button id="lrc">Load .lrc</button>

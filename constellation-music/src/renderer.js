@@ -16,10 +16,10 @@ function setOffset(v){
 }
 // background starfield
 const bg = Array.from({ length: 140 }, (_, i) => { const r = rng(i * 31 + 7); return { x: r(), y: r(), s: r() * 1.4 + 0.3, p: r() * 6 }; });
-function drawBg(t){
+function drawBg(t, cam){
   for (const s of bg) {
     ctx.fillStyle = `rgba(200,205,255,${0.15 + 0.2 * Math.sin(t * 0.0008 + s.p)})`;
-    ctx.fillRect(s.x * innerWidth, s.y * innerHeight, s.s, s.s);
+    ctx.fillRect(s.x * innerWidth + cam.x * s.s * 0.3, s.y * innerHeight + cam.y * s.s * 0.3, s.s, s.s);
   }
 }
 
@@ -97,45 +97,72 @@ function star(x, y, r, color){
   ctx.closePath(); ctx.fill();
 }
 
+const ease = x => x < 0 ? 0 : x > 1 ? 1 : 1 - Math.pow(1 - x, 3);
+const cam = { x: 0, y: 0 };
+let lastNow = performance.now();
+
 function frame(){
+  const now = performance.now(), dt = Math.min(0.05, (now - lastNow) / 1000); lastNow = now;
+  const k = rate => 1 - Math.exp(-rate * dt);          // frame-rate independent smoothing
   const d = devicePixelRatio, t = getTime();
   ctx.setTransform(d, 0, 0, d, 0, 0);
   ctx.clearRect(0, 0, innerWidth, innerHeight);
-  drawBg(performance.now());
   let idx = -1;
   for (let i = 0; i < lines.length; i++) if (lines[i].t <= t) idx = i; else break;
   curIdx = idx;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
 
-  for (let i = Math.max(0, idx - 2); i <= Math.min(lines.length - 1, idx); i++) {
+  // camera glides toward the word being sung
+  let tx = 0, ty = 0;
+  if (idx >= 0) {
+    const ln = lines[idx];
+    const w = ln.words.find(w => t >= w.t0 && t < w.t1) || ln.words.filter(w => t >= w.t0).pop();
+    if (w) { tx = (innerWidth / 2 - w.x) * 0.3; ty = (innerHeight / 2 - w.y) * 0.3; }
+  }
+  cam.x += (tx - cam.x) * k(1.6); cam.y += (ty - cam.y) * k(1.6);
+  drawBg(now, cam);
+
+  ctx.save(); ctx.translate(cam.x, cam.y);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const sec = now / 1000;
+  for (let i = 0; i < lines.length; i++) {
     const ln = lines[i], age = idx - i;
-    const base = [1, 0.4, 0.15][age];
-    const fadeIn = Math.min(1, (t - ln.t) / 0.4);
-    // links appear as words are sung
-    ctx.lineWidth = 1;
+    const target = (age >= 0 && age <= 2) ? [1, 0.45, 0.16][age] : 0;
+    ln.alpha = (ln.alpha || 0) + (target - (ln.alpha || 0)) * k(target > (ln.alpha || 0) ? 6 : 2.2);
+    if (ln.alpha < 0.01) continue;
+    const base = ln.alpha;
+    ln.words.forEach((wd, wi) => {
+      // gentle floating drift
+      wd.dx = Math.sin(sec * 0.6 + i * 1.7 + wi) * 5; wd.dy = Math.cos(sec * 0.5 + i + wi * 1.3) * 5;
+      const sung = t >= wd.t0;
+      wd.a = (wd.a || 0) + ((sung && age >= 0 ? 1 : 0) - (wd.a || 0)) * k(7);
+      const active = age === 0 && t >= wd.t0 && t < wd.t1;
+      wd.s = (wd.s || 0) + ((active ? 1 : 0) - (wd.s || 0)) * k(10);
+    });
     for (const [a, b] of ln.links) {
       const A = ln.words[a], B = ln.words[b];
-      if (t < B.t0 && age === 0) continue;
-      ctx.strokeStyle = `rgba(190,195,230,${0.35 * base})`;
-      ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke();
+      const lp = ease(B.a || 0); if (lp < 0.01) continue;
+      const ax = A.x + A.dx, ay = A.y + A.dy, bx = B.x + B.dx, by = B.y + B.dy;
+      ctx.strokeStyle = `rgba(190,195,230,${0.38 * base})`; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + (bx - ax) * lp, ay + (by - ay) * lp); ctx.stroke();
     }
     for (const wd of ln.words) {
-      if (age === 0 && t < wd.t0) continue;
-      const active = age === 0 && t >= wd.t0 && t < wd.t1;
-      const p = active ? Math.min(1, (t - wd.t0) / 0.15) : 0;
-      const size = 13 + (active ? 22 * p : 0);
-      if (active) {
-        const g = ctx.createRadialGradient(wd.x, wd.y, 0, wd.x, wd.y, 60);
-        g.addColorStop(0, 'rgba(255,110,90,.5)'); g.addColorStop(1, 'rgba(255,110,90,0)');
-        ctx.fillStyle = g; ctx.fillRect(wd.x - 60, wd.y - 60, 120, 120);
+      const a = ease(wd.a || 0); if (a < 0.01) continue;
+      const x = wd.x + wd.dx, y = wd.y + wd.dy, s = wd.s;
+      if (s > 0.02) {
+        const pulse = 1 + 0.08 * Math.sin(sec * 5);
+        const g = ctx.createRadialGradient(x, y, 0, x, y, 80 * pulse);
+        g.addColorStop(0, `rgba(255,110,90,${0.55 * s})`); g.addColorStop(1, 'rgba(255,110,90,0)');
+        ctx.fillStyle = g; ctx.fillRect(x - 90, y - 90, 180, 180);
       }
-      star(wd.x, wd.y, active ? 9 : 5, active ? '#ff8a73' : `rgba(220,225,255,${base})`);
-      ctx.font = `${active ? 600 : 400} ${size}px Segoe UI, system-ui, sans-serif`;
-      ctx.fillStyle = `rgba(235,236,250,${(active ? 1 : 0.8) * base * fadeIn})`;
-      ctx.fillText(wd.w, wd.x, wd.y + (active ? 26 : 16));
+      const r = (5 + 5 * s) * (0.4 + 0.6 * a);
+      star(x, y, r, s > 0.5 ? '#ff8a73' : `rgba(220,225,255,${base * a})`);
+      ctx.font = `${s > 0.5 ? 600 : 400} ${13 + 22 * s}px Segoe UI, system-ui, sans-serif`;
+      ctx.fillStyle = `rgba(235,236,250,${(0.8 + 0.2 * s) * base * a})`;
+      ctx.fillText(wd.w, x, y + 16 + 10 * s + (1 - a) * 10);
     }
   }
-  if (!sysMode && (!audio.paused || audio.duration)) $('seek').value = (t / audio.duration) * 1000 || 0;
+  ctx.restore();
+  if (!sysMode && (!audio.paused || audio.duration)) $('seek').value = (audio.currentTime / audio.duration) * 1000 || 0;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
