@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   push:
     paths: ['constellation-music/**']
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: windows-latest
@@ -17,3 +19,13 @@ jobs:
         with:
           name: syno-music-windows
           path: constellation-music/dist/*.exe
+      - name: Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" constellation-music/dist/*.exe \
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" \
+            --title "Syno Music v1.0.${{ github.run_number }} (Windows)" \
+            --notes "Windows app. Download the portable .exe (no install) or the Setup .exe (installer). Windows may show a SmartScreen warning because the app is not code-signed: click More info, then Run anyway."
