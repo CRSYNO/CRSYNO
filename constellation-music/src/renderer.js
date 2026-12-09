@@ -102,9 +102,16 @@ function layout(){
     const r = rng(i * 977 + 13);
     let x = W * (0.2 + r() * 0.1), y = H * (0.3 + r() * 0.35);
     const n = ln.words.length, step = (W * 0.6) / Math.max(n, 1);
+    const near = [...(lines[i - 1] ? lines[i - 1].words : []), ...(lines[i - 2] ? lines[i - 2].words : [])];
+    const clash = (px, py, own) => [...near, ...own].some(o => o.x !== undefined && Math.abs(o.x - px) < 110 && Math.abs(o.y - py) < 46);
     ln.words.forEach((wd, k) => {
-      wd.x = Math.max(60, Math.min(W - 60, x + k * step * (0.7 + r() * 0.6)));
-      wd.y = Math.max(80, Math.min(H - 140, y + (r() - 0.5) * H * 0.4));
+      let px, py;
+      for (let tries = 0; tries < 25; tries++) {                 // re-roll until the word does not sit on another word
+        px = Math.max(60, Math.min(W - 60, x + k * step * (0.7 + r() * 0.6) + (tries ? (r() - 0.5) * 140 : 0)));
+        py = Math.max(80, Math.min(H - 140, y + (r() - 0.5) * H * 0.4 + (tries ? (r() - 0.5) * H * 0.3 : 0)));
+        if (!clash(px, py, ln.words.slice(0, k))) break;
+      }
+      wd.x = px; wd.y = py;
     });
     if (ln.rtl) ln.words.forEach(wd => wd.x = W - wd.x);   // right-to-left scripts read from the right
     ln.links = [];
@@ -229,7 +236,7 @@ function frame(){
   const sec = animT;
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i], age = idx - i;
-    const target = (age >= 0 && age <= 2) ? [1, 0.45, 0.16][age] : 0;
+    const target = (age >= 0 && age <= 2) ? [1, 0.35, 0.12][age] : 0;
     ln.alpha = (ln.alpha || 0) + (target - (ln.alpha || 0)) * k(target > (ln.alpha || 0) ? 6 : 2.2);
     if (ln.alpha < 0.01) continue;
     const base = ln.alpha;
@@ -281,7 +288,7 @@ function frame(){
       }
       const r = (5 + 5 * s) * (0.4 + 0.6 * a);
       star(x, y, r, s > 0.5 ? AC.light : `rgba(220,225,255,${base * a})`);
-      ctx.font = `${s > 0.5 ? 600 : 400} ${(13 + 22 * s) * S.fontScale}px "+FONT+"`;
+      ctx.font = `${s > 0.5 ? 600 : 400} ${(13 + 22 * s) * S.fontScale}px ${FONT}`;
       ctx.fillStyle = `rgba(235,236,250,${(0.8 + 0.2 * s) * base * a})`;
       ctx.fillText(wd.w, x, y + (16 + 10 * s) * S.fontScale + (1 - a) * 10);
     }
