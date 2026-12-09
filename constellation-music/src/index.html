@@ -2,7 +2,7 @@
 <html><head><meta charset="utf-8"><title>Syno Music</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; connect-src https://lrclib.net; media-src file: blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
 <style>
-  html,body{margin:0;height:100%;background:#05060d;color:#e8e8f5;font-family:Segoe UI,system-ui,sans-serif;overflow:hidden}
+  html,body{margin:0;height:100%;background:#05060d;color:#e8e8f5;font-family:'Segoe UI','Noto Sans','Yu Gothic UI','Microsoft YaHei UI','Malgun Gothic','Nirmala UI','Leelawadee UI','Segoe UI Emoji',system-ui,sans-serif;overflow:hidden}
   canvas{position:fixed;inset:0;width:100%;height:100%}
   #glow{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 90px 8px rgba(255,90,60,.45)}
   #bar{position:fixed;left:0;right:0;bottom:0;padding:14px 22px;display:flex;gap:12px;align-items:center;
@@ -26,11 +26,11 @@
   body.nobrand #brand{display:none}
 </style></head>
 <body>
-<canvas id="c"></canvas><div id="glow"></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status">Open a song to begin</div>
+<canvas id="c"></canvas><div id="glow"></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status"></div>
 <div id="bar">
-  <button id="open">Open song</button>
-  <button id="lrc">Load .lrc</button>
-  <button id="np">Now Playing: Spotify / YouTube / Chrome</button>
+  <button id="open" data-i="open"></button>
+  <button id="lrc" data-i="lrc"></button>
+  <button id="np" data-i="np"></button>
   <button id="offm" title="Lyrics earlier ([)">&minus;</button><span id="off" style="font-size:13px;width:46px;text-align:center">0.0s</span><button id="offp" title="Lyrics later (])">+</button>
   <button id="gear" title="Settings">&#9881;</button>
   <button id="fs" title="Fullscreen (F)">&#x26F6;</button>
@@ -39,20 +39,22 @@
   <input id="seek" type="range" min="0" max="1000" value="0">
 </div>
 <div id="panel">
-  <h3>Settings</h3>
-  <label>Accent color</label>
+  <h3 data-i="settings"></h3>
+  <label data-i="language"></label><select id="lang"></select>
+  <label data-i="accent"></label>
   <div id="sws"></div><input type="color" id="accent">
-  <label>Music source (Chrome tabs, Spotify...)</label>
-  <select id="source"><option value="auto">Auto-detect (what's playing)</option></select>
-  <label>Lyric timing offset: <span id="offv">0</span>s</label><input type="range" id="offs" min="-5" max="5" step="0.05" value="0">
-  <label>Text size: <span id="fsv"></span></label><input type="range" id="fscale" min="0.7" max="1.8" step="0.05">
-  <label>Glow strength: <span id="glv"></span></label><input type="range" id="glow2" min="0" max="2" step="0.1">
-  <label>Animation / motion: <span id="mov"></span></label><input type="range" id="motion" min="0" max="2" step="0.1">
-  <div class="row"><input type="checkbox" id="stars"><span>Twinkling background stars</span></div>
-  <div class="row"><input type="checkbox" id="brandchk"><span>Show logo and name</span></div>
-  <div class="row"><input type="checkbox" id="ontop"><span>Always on top</span></div>
-  <div class="row"><button id="reset">Reset to defaults</button><button id="closep">Close</button></div>
+  <label data-i="source"></label>
+  <select id="source"><option value="auto"></option></select>
+  <label><span data-i="offset"></span>: <span id="offv">0</span>s</label><input type="range" id="offs" min="-5" max="5" step="0.05" value="0">
+  <label><span data-i="textsize"></span>: <span id="fsv"></span></label><input type="range" id="fscale" min="0.7" max="1.8" step="0.05">
+  <label><span data-i="glow"></span>: <span id="glv"></span></label><input type="range" id="glow2" min="0" max="2" step="0.1">
+  <label><span data-i="motion"></span>: <span id="mov"></span></label><input type="range" id="motion" min="0" max="2" step="0.1">
+  <div class="row"><input type="checkbox" id="stars"><span data-i="stars"></span></div>
+  <div class="row"><input type="checkbox" id="brandchk"><span data-i="logo"></span></div>
+  <div class="row"><input type="checkbox" id="ontop"><span data-i="ontop"></span></div>
+  <div class="row"><button id="reset" data-i="reset"></button><button id="closep" data-i="close"></button></div>
 </div>
 <audio id="a"></audio>
+<script src="i18n.js"></script>
 <script src="renderer.js"></script>
 </body></html>

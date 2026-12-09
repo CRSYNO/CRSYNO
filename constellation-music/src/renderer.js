@@ -4,9 +4,24 @@ const $ = id => document.getElementById(id);
 let lines = [];           // {t, end, words:[{w,t0,t1,x,y}]}
 let curIdx = -1;
 // ---------- settings ----------
-const DEF = { accent: '#ff6a4d', fontScale: 1, glow: 1, motion: 1, stars: true, brand: true, onTop: false, source: 'auto' };
+const DEF = { lang: 'auto', accent: '#ff6a4d', fontScale: 1, glow: 1, motion: 1, stars: true, brand: true, onTop: false, source: 'auto' };
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('settings') || '{}'));
 let AC = {};
+const FONT = "'Segoe UI','Noto Sans','Yu Gothic UI','Microsoft YaHei UI','Malgun Gothic','Nirmala UI','Leelawadee UI',system-ui,sans-serif";
+const langCode = () => { const l = S.lang && S.lang !== 'auto' ? S.lang : (navigator.language || 'en').slice(0, 2); return I18N[l] ? l : 'en'; };
+const t_ = k => (I18N[langCode()][k] || I18N.en[k] || k);
+function applyLang(){
+  const code = langCode();
+  document.documentElement.lang = code; document.documentElement.dir = ['ar','fa','he','ur'].includes(code) ? 'rtl' : 'ltr';
+  document.querySelectorAll('[data-i]').forEach(e => e.textContent = t_(e.dataset.i));
+  const sel = $('lang'); if (!sel.options.length) {
+    sel.innerHTML = '<option value="auto">Auto (system)</option>' + Object.keys(I18N).map(c => `<option value="${c}">${I18N[c].name}</option>`).join('');
+  }
+  sel.value = S.lang || 'auto';
+  const first = $('source').options[0]; if (first) first.textContent = t_('auto');
+  $('play').textContent = (sysMode ? '' : audio.paused) ? t_('play') : t_('pause');
+  if (!sys.key && !lines.length) $('status').textContent = t_(sysMode ? 'waiting' : 'begin');
+}
 function hex2rgb(h){ const n = parseInt(h.slice(1), 16); return { r: n >> 16, g: (n >> 8) & 255, b: n & 255 }; }
 function applySettings(){
   localStorage.setItem('settings', JSON.stringify(S));
@@ -19,6 +34,7 @@ function applySettings(){
   window.api.setOnTop(S.onTop);
   $('accent').value = S.accent; $('fscale').value = S.fontScale; $('glow2').value = S.glow; $('motion').value = S.motion;
   $('stars').checked = S.stars; $('brandchk').checked = S.brand; $('ontop').checked = S.onTop;
+  applyLang();
   $('fsv').textContent = S.fontScale + 'x'; $('glv').textContent = S.glow; $('mov').textContent = S.motion;
 }
 let sysMode = false, sys = { base: 0, wall: 0, playing: false, key: '' };
@@ -47,6 +63,14 @@ function resize(){ cv.width = innerWidth * devicePixelRatio; cv.height = innerHe
 addEventListener('resize', () => { resize(); layout(); }); resize();
 
 // ---------- LRC ----------
+const seg = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter(undefined, { granularity: 'word' }) : null;
+const NOSPACE = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff]/;
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufeff]/;
+function splitWords(s){
+  let ws = (NOSPACE.test(s) && seg) ? [...seg.segment(s)].filter(x => x.isWordLike).map(x => x.segment) : s.split(/\s+/);
+  ws = ws.map(w => w.replace(/[\p{P}\p{S}]/gu, '').toLocaleLowerCase()).filter(Boolean);
+  return ws.length ? ws : [s];
+}
 function parseLrc(text){
   const out = [];
   for (const raw of text.split(/\r?\n/)) {
@@ -58,10 +82,10 @@ function parseLrc(text){
   out.sort((a, b) => a.t - b.t);
   return out.map((l, i) => {
     const end = i + 1 < out.length ? out[i + 1].t : l.t + 4;
-    const ws = l.text.split(/\s+/);
+    const ws = splitWords(l.text);
     const dur = Math.min(end - l.t, 0.45 * ws.length + 0.8);
-    return { t: l.t, end, words: ws.map((w, k) => ({
-      w: w.replace(/[.,!?;:"()]/g, '').toLowerCase(),
+    return { t: l.t, end, rtl: RTL.test(l.text), words: ws.map((w, k) => ({
+      w,
       t0: l.t + dur * k / ws.length, t1: l.t + dur * (k + 1) / ws.length })) };
   });
 }
@@ -78,6 +102,7 @@ function layout(){
       wd.x = Math.max(60, Math.min(W - 60, x + k * step * (0.7 + r() * 0.6)));
       wd.y = Math.max(80, Math.min(H - 140, y + (r() - 0.5) * H * 0.4));
     });
+    if (ln.rtl) ln.words.forEach(wd => wd.x = W - wd.x);   // right-to-left scripts read from the right
     ln.links = [];
     for (let k = 1; k < n; k++) ln.links.push([k - 1, k]);
     for (let k = 0; k < n - 2; k++) if (r() < 0.35) ln.links.push([k, k + 2]);
@@ -92,7 +117,7 @@ function setLyrics(text){
 let fetchToken = 0;
 async function fetchLyrics(name, artist, dur){
   const token = ++fetchToken, enc = encodeURIComponent;
-  $('status').textContent = 'Finding lyrics...';
+  $('status').textContent = t_('finding');
   const clean = s => (s || '').replace(/\(.*?\)|\[.*?\]/g, '').replace(/official\s*(music\s*)?(video|audio)|lyrics?|\bhd\b|\bhq\b|\s-\sTopic|\s*VEVO/gi, '').replace(/\s+/g, ' ').trim();
   const n = clean(name), a = clean(artist), tries = [];
   const parts = n.split(/\s[-\u2013\u2014]\s/);                      // YouTube: "Artist - Song"
@@ -108,7 +133,7 @@ async function fetchLyrics(name, artist, dur){
     if (synced.length) {
       if (dur > 0) synced.sort((x, y) => Math.abs((x.duration || 0) - dur) - Math.abs((y.duration || 0) - dur));
       setLyrics(synced[0].syncedLyrics);
-      $('status').textContent = 'Lyrics synced';
+      $('status').textContent = t_('synced');
       return;
     }
     if (!plain) plain = list.find(x => x.plainLyrics);
@@ -118,11 +143,11 @@ async function fetchLyrics(name, artist, dur){
     const total = dur > 0 ? dur : (plain.duration || 200), start = Math.min(12, total * 0.06), step = (total - start - 6) / ls.length;
     const fmt = t => `[${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(2).padStart(5, '0')}]`;
     setLyrics(ls.map((l, i) => fmt(start + i * step) + l).join('\n'));
-    $('status').textContent = 'Lyrics found (timing approximate)';
+    $('status').textContent = t_('approx');
     return;
   }
   lines = [];
-  $('status').textContent = 'No lyrics found for this song';
+  $('status').textContent = t_('nolyrics');
 }
 
 // ---------- drawing ----------
@@ -195,7 +220,7 @@ function frame(){
       }
       const r = (5 + 5 * s) * (0.4 + 0.6 * a);
       star(x, y, r, s > 0.5 ? AC.light : `rgba(220,225,255,${base * a})`);
-      ctx.font = `${s > 0.5 ? 600 : 400} ${(13 + 22 * s) * S.fontScale}px Segoe UI, system-ui, sans-serif`;
+      ctx.font = `${s > 0.5 ? 600 : 400} ${(13 + 22 * s) * S.fontScale}px "+FONT+"`;
       ctx.fillStyle = `rgba(235,236,250,${(0.8 + 0.2 * s) * base * a})`;
       ctx.fillText(wd.w, x, y + (16 + 10 * s) * S.fontScale + (1 - a) * 10);
     }
@@ -211,14 +236,14 @@ async function openSong(){
   const f = await window.api.openAudio(); if (!f) return;
   audio.src = 'file:///' + f.path.replace(/\\/g, '/');
   $('title').textContent = f.name;
-  audio.play(); $('play').textContent = 'Pause';
+  audio.play(); $('play').textContent = t_('pause');
   if (f.lrc) setLyrics(f.lrc); else { lines = []; fetchLyrics(f.name); }
 }
 $('open').onclick = openSong;
 $('lrc').onclick = async () => { const t = await window.api.openLrc(); if (t) setLyrics(t); };
 $('play').onclick = () => { audio.paused ? audio.play() : audio.pause(); };
-audio.onplay = () => $('play').textContent = 'Pause';
-audio.onpause = () => $('play').textContent = 'Play';
+audio.onplay = () => $('play').textContent = t_('pause');
+audio.onpause = () => $('play').textContent = t_('play');
 $('seek').oninput = e => { audio.currentTime = e.target.value / 1000 * audio.duration; };
 addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); $('play').click(); } });
 let idle; addEventListener('mousemove', () => { document.body.classList.remove('idle'); clearTimeout(idle);
@@ -227,9 +252,9 @@ let idle; addEventListener('mousemove', () => { document.body.classList.remove('
 // ---------- system "Now Playing" (Spotify, YouTube in Chrome, ...) ----------
 $('np').onclick = async () => {
   const ok = await window.api.startNowPlaying();
-  if (!ok) { $('status').textContent = 'Now Playing works on Windows only'; return; }
+  if (!ok) { $('status').textContent = t_('winonly'); return; }
   audio.pause(); sysMode = true; $('seek').style.display = 'none'; $('play').style.display = 'none';
-  $('status').textContent = 'Waiting for music... play something in Spotify or YouTube';
+  $('status').textContent = t_('waiting');
 };
 let lastList = '';
 const friendly = a => /chrome/i.test(a) ? 'Chrome (YouTube / YouTube Music)' : /spotify/i.test(a) ? 'Spotify' : /msedge/i.test(a) ? 'Edge' :
@@ -238,7 +263,7 @@ function refreshSources(list){
   const sig = list.map(s => s.app + s.title).join('|');
   if (sig === lastList) return; lastList = sig;
   const sel = $('source');
-  sel.innerHTML = '<option value="auto">Auto-detect (what\'s playing)</option>' +
+  sel.innerHTML = '<option value="auto">' + t_('auto') + '</option>' +
     [...new Set(list.map(s => s.app))].map(a => `<option value="${a}">${friendly(a)} - ${list.filter(s => s.app === a).map(s => s.title).join(' / ').slice(0, 40)}</option>`).join('');
   sel.value = list.some(s => s.app === S.source) ? S.source : 'auto';
 }
@@ -266,7 +291,7 @@ window.api.onNowPlaying(list => {
   const d = pickSession(list);
   if (!d) {
     $('title').textContent = '';
-    if (++noSession > 6) $('status').textContent = 'No music detected. Press play in Chrome, YouTube, Spotify...';
+    if (++noSession > 6) $('status').textContent = t_('nomusic');
     return;
   }
   noSession = 0;
@@ -294,6 +319,7 @@ window.api.onNowPlaying(list => {
   const e = document.createElement('span'); e.className = 'sw'; e.style.background = c;
   e.onclick = () => { S.accent = c; applySettings(); }; $('sws').appendChild(e);
 });
+$('lang').onchange = e => { S.lang = e.target.value; applySettings(); };
 const bind = (id, key, conv = parseFloat) => $(id).oninput = e => { S[key] = conv(e.target.value); applySettings(); };
 bind('accent', 'accent', v => v); bind('fscale', 'fontScale'); bind('glow2', 'glow'); bind('motion', 'motion');
 $('stars').onchange = e => { S.stars = e.target.checked; applySettings(); };
