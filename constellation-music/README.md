@@ -3,6 +3,7 @@
 A music player where synced lyrics appear as a constellation: each word is a star, lines connect them, and the current word glows. 
 
 - **Now Playing mode (Windows):** click "Now Playing" and play music in Spotify, YouTube (Chrome, Edge, etc.) or any player that shows media controls. The app reads the current track and position from Windows and shows the lyrics in sync. No logins or API keys.
+- Keys: `[` and `]` shift lyric timing by 0.25s (saved), `F` toggles fullscreen, Space plays or pauses a local file. On Windows the app starts in Now Playing mode.
 - Open a song (mp3/wav/flac/ogg/m4a). A `.lrc` file with the same name is loaded automatically; otherwise lyrics are looked up on lrclib.net by file name (e.g. `Artist - Title.mp3`). You can also load an `.lrc` manually.
 - Run: `npm install && npm start`
 - Build the Windows exe: `npm run dist` on Windows (output in `dist/`), or run the **Build Windows exe** GitHub Action and download the artifact.

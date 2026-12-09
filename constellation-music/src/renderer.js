@@ -4,9 +4,23 @@ const $ = id => document.getElementById(id);
 let lines = [];           // {t, end, words:[{w,t0,t1,x,y}]}
 let curIdx = -1;
 let sysMode = false, sys = { base: 0, wall: 0, playing: false, key: '' };
+let offset = parseFloat(localStorage.getItem('offset') || '0');
 function getTime(){
-  if (!sysMode) return audio.currentTime;
-  return sys.playing ? sys.base + (Date.now() - sys.wall) / 1000 : sys.base;
+  const t = !sysMode ? audio.currentTime
+    : sys.playing ? sys.base + (Date.now() - sys.wall) / 1000 : sys.base;
+  return t + offset;
+}
+function setOffset(v){
+  offset = Math.round(v * 100) / 100; localStorage.setItem('offset', offset);
+  $('off').textContent = (offset > 0 ? '+' : '') + offset.toFixed(2).replace(/0$/, '') + 's';
+}
+// background starfield
+const bg = Array.from({ length: 140 }, (_, i) => { const r = rng(i * 31 + 7); return { x: r(), y: r(), s: r() * 1.4 + 0.3, p: r() * 6 }; });
+function drawBg(t){
+  for (const s of bg) {
+    ctx.fillStyle = `rgba(200,205,255,${0.15 + 0.2 * Math.sin(t * 0.0008 + s.p)})`;
+    ctx.fillRect(s.x * innerWidth, s.y * innerHeight, s.s, s.s);
+  }
 }
 
 function resize(){ cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; }
@@ -87,6 +101,7 @@ function frame(){
   const d = devicePixelRatio, t = getTime();
   ctx.setTransform(d, 0, 0, d, 0, 0);
   ctx.clearRect(0, 0, innerWidth, innerHeight);
+  drawBg(performance.now());
   let idx = -1;
   for (let i = 0; i < lines.length; i++) if (lines[i].t <= t) idx = i; else break;
   curIdx = idx;
@@ -166,3 +181,15 @@ window.api.onNowPlaying(d => {
     fetchLyrics(d.title, d.artist);
   }
 });
+
+$('offm').onclick = () => setOffset(offset - 0.25);
+$('offp').onclick = () => setOffset(offset + 0.25);
+$('fs').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+addEventListener('keydown', e => {
+  if (e.key === '[') setOffset(offset - 0.25);
+  if (e.key === ']') setOffset(offset + 0.25);
+  if (e.key === 'f' || e.key === 'F11') $('fs').click();
+});
+setOffset(offset);
+// on Windows, start in Now Playing mode automatically
+window.api.startNowPlaying().then(ok => { if (ok) $('np').click(); });
