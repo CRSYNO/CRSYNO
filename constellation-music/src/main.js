@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, net } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net, desktopCapturer, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
@@ -101,5 +101,13 @@ ipcMain.handle('open-lrc', async () => {
   return r.canceled ? null : fs.readFileSync(r.filePaths[0], 'utf8');
 });
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  // lets the page listen to the computer's own audio (for beat detection). Audio stays on this PC.
+  session.defaultSession.setDisplayMediaRequestHandler((req, cb) => {
+    desktopCapturer.getSources({ types: ['screen'] })
+      .then(src => cb({ video: src[0], audio: 'loopback' }))
+      .catch(() => cb({}));
+  });
+  createWindow();
+});
 app.on('window-all-closed', () => app.quit());

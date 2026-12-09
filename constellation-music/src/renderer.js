@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 let lines = [];           // {t, end, words:[{w,t0,t1,x,y}]}
 let curIdx = -1;
 // ---------- settings ----------
-const DEF = { lineStyle: 'auto', lineW: 1.2, autoLight: false, lang: 'auto', accent: '#ff6a4d', fontScale: 1, glow: 1, motion: 1, stars: true, brand: true, onTop: false, source: 'auto' };
+const DEF = { mode: 'normal', textAnim: 'auto', theme: 'auto', mStyle: 'auto', beat: true, beatGain: 1, lineStyle: 'auto', lineW: 1.2, autoLight: false, lang: 'auto', accent: '#ff6a4d', fontScale: 1, glow: 1, motion: 1, stars: true, brand: true, onTop: false, source: 'auto' };
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('settings') || '{}'));
 let AC = {};
 const FONT = "'Segoe UI','Noto Sans','Yu Gothic UI','Microsoft YaHei UI','Malgun Gothic','Nirmala UI','Leelawadee UI',system-ui,sans-serif";
@@ -23,6 +23,45 @@ function applyLang(){
   if (!sys.key && !lines.length) $('status').textContent = t_(sysMode ? 'waiting' : 'begin');
 }
 function hex2rgb(h){ const n = parseInt(h.slice(1), 16); return { r: n >> 16, g: (n >> 8) & 255, b: n & 255 }; }
+// ---------- theme ----------
+let TH = {}, isLight = false;
+function applyTheme(){
+  isLight = S.theme === 'light' || (S.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
+  document.body.classList.toggle('light', isLight);
+  TH = isLight ? { star: '70,75,130', line: '50,55,110', dot: '40,40,90', node: '45,50,100', text: '25,27,55' }
+               : { star: '200,205,255', line: '225,228,250', dot: '255,255,255', node: '220,225,255', text: '235,236,250' };
+}
+matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => { if (S.theme === 'auto') applyTheme(); });
+
+// ---------- beat detection (PC audio loopback, or the local file) ----------
+const beat = { v: 0, avg: 0, last: 0, an: null, buf: null, ac: null, started: false, fileSrc: null };
+function beatConnect(stream, toSpeakers){
+  beat.ac = beat.ac || new AudioContext();
+  const src = stream instanceof MediaStream ? beat.ac.createMediaStreamSource(stream) : beat.ac.createMediaElementSource(stream);
+  beat.an = beat.ac.createAnalyser(); beat.an.fftSize = 1024; beat.an.smoothingTimeConstant = 0.15;
+  src.connect(beat.an); if (toSpeakers) beat.an.connect(beat.ac.destination);
+  beat.buf = new Uint8Array(beat.an.frequencyBinCount);
+}
+async function startBeatCapture(){
+  if (beat.started || !S.beat) return; beat.started = true;
+  try {
+    const st = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    st.getVideoTracks().forEach(t => t.stop());
+    if (!st.getAudioTracks().length) throw new Error('no audio');
+    beatConnect(new MediaStream(st.getAudioTracks()), false);
+  } catch { beat.started = false; beat.failed = true; }
+}
+const ring = [];
+function beatUpdate(dt, now){
+  if (!S.beat || !beat.an) { beat.v *= Math.exp(-8 * dt); return; }
+  beat.an.getByteFrequencyData(beat.buf);
+  const e = (beat.buf[1] + beat.buf[2] + beat.buf[3] + beat.buf[4] + beat.buf[5]) / 1275;   // bass energy 0..1
+  ring.push(e); if (ring.length > 7) ring.shift();
+  const flux = e - Math.min(...ring);                 // sudden rise in bass = a kick/beat onset (works for loud, steady music)
+  beat.avg += (flux - beat.avg) * (1 - Math.exp(-2.5 * dt));
+  if (flux > beat.avg * (2.0 / S.beatGain) + 0.03 && e > 0.15 && now - beat.last > 230) { beat.v = 1; beat.last = now; }
+  beat.v *= Math.exp(-6.5 * dt);
+}
 function setAccent(c){
   AC = { ...c, light: `rgb(${Math.round(c.r + (255 - c.r) * .3)},${Math.round(c.g + (255 - c.g) * .3)},${Math.round(c.b + (255 - c.b) * .3)})` };
   $('glow').style.boxShadow = `inset 0 0 90px 8px rgba(${c.r},${c.g},${c.b},${0.45 * S.glow})`;
@@ -30,11 +69,13 @@ function setAccent(c){
 function hsl2rgb(h){ const f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (0.6 - 0.35 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return { r: f(0), g: f(8), b: f(4) }; }
 function applySettings(){
   localStorage.setItem('settings', JSON.stringify(S));
-  setAccent(hex2rgb(S.accent));
+  setAccent(hex2rgb(S.accent)); applyTheme();
   document.documentElement.style.setProperty('--accent', S.accent);
   document.querySelectorAll('input[type=range]').forEach(i => i.style.accentColor = S.accent);
   document.body.classList.toggle('nobrand', !S.brand);
   window.api.setOnTop(S.onTop);
+  $('mode').value = S.mode; $('tanim').value = S.textAnim; document.body.classList.toggle('liquid', S.mode === 'liquid');
+  $('theme').value = S.theme; $('mstyle').value = S.mStyle; $('beatchk').checked = S.beat; $('bgain').value = S.beatGain; $('bgv').textContent = S.beatGain;
   $('lstyle').value = S.lineStyle; $('lwidth').value = S.lineW; $('lwv').textContent = S.lineW; $('autolight').checked = S.autoLight;
   $('accent').value = S.accent; $('fscale').value = S.fontScale; $('glow2').value = S.glow; $('motion').value = S.motion;
   $('stars').checked = S.stars; $('brandchk').checked = S.brand; $('ontop').checked = S.onTop;
@@ -58,7 +99,7 @@ const bg = Array.from({ length: 140 }, (_, i) => { const r = rng(i * 31 + 7); re
 function drawBg(t, cam){
   if (!S.stars) return;
   for (const s of bg) {
-    ctx.fillStyle = `rgba(200,205,255,${0.15 + 0.2 * Math.sin(t * 0.0008 + s.p)})`;
+    ctx.fillStyle = `rgba(${TH.star},${(0.15 + 0.2 * Math.sin(t * 0.0008 + s.p)) * (1 + beat.v * 1.2 * S.beat)})`;
     ctx.fillRect(s.x * innerWidth + cam.x * s.s * 0.3, s.y * innerHeight + cam.y * s.s * 0.3, s.s, s.s);
   }
 }
@@ -114,6 +155,7 @@ function layout(){
       wd.x = px; wd.y = py;
     });
     if (ln.rtl) ln.words.forEach(wd => wd.x = W - wd.x);   // right-to-left scripts read from the right
+    ln.cx = ln.words.reduce((s, w) => s + w.x, 0) / n; ln.cy = ln.words.reduce((s, w) => s + w.y, 0) / n;
     ln.links = [];
     for (let k = 1; k < n; k++) ln.links.push([k - 1, k]);
     for (let k = 0; k < n - 2; k++) if (r() < 0.35) ln.links.push([k, k + 2]);
@@ -206,10 +248,65 @@ const cam = { x: 0, y: 0 };
 let animT = 0;   // animation clock: stops while music is paused
 let lastNow = performance.now();
 
+// ---------- liquid mode + text animation helpers ----------
+const clamp01 = u => Math.max(0, Math.min(1, u));
+const eob = u => { u = clamp01(u) - 1; const c1 = 1.70158; return 1 + (c1 + 1) * u * u * u + c1 * u * u; };   // ease out back
+const LATIN = /^[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}0-9']+$/u;
+function rgb2hue(c){ const r = c.r / 255, g = c.g / 255, b = c.b / 255, mx = Math.max(r, g, b), d = mx - Math.min(r, g, b);
+  if (!d) return 0; const h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4; return (h * 60 + 360) % 360; }
+function drawLiquidBg(sec, BT){
+  const W = innerWidth, H = innerHeight, base = rgb2hue(AC), R = Math.min(W, H) * 0.42 * (1 + 0.18 * BT);
+  ctx.save(); ctx.globalCompositeOperation = isLight ? 'source-over' : 'lighter';
+  for (let k = 0; k < 5; k++) {
+    const x = W / 2 + Math.cos(sec * 0.17 + k * 1.3) * W * 0.32 + Math.sin(sec * 0.11 + k) * W * 0.1, y = H / 2 + Math.sin(sec * 0.14 + k * 2.1) * H * 0.3;
+    const c = hsl2rgb((base + k * 28) % 360), rr = R * (0.8 + 0.25 * Math.sin(sec * 0.4 + k));
+    const g = ctx.createRadialGradient(x, y, 0, x, y, rr);
+    g.addColorStop(0, `rgba(${c.r},${c.g},${c.b},${isLight ? 0.22 : 0.3 * (1 + 0.5 * BT)})`); g.addColorStop(1, `rgba(${c.r},${c.g},${c.b},0)`);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+  ctx.restore();
+}
+function drawDrop(x, y, r, lit, al){
+  const g = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.08, x, y, r);
+  g.addColorStop(0, `rgba(255,255,255,${0.95 * al})`);
+  g.addColorStop(0.45, lit ? AC.light : `rgba(${AC.r},${AC.g},${AC.b},${0.85 * al})`);
+  g.addColorStop(1, `rgba(${AC.r},${AC.g},${AC.b},${0.15 * al})`);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, 6.283); ctx.fill();
+}
+// animated lyric text: letters stagger in (Latin/Cyrillic/Greek); other scripts animate as a whole word so shaping stays correct
+function drawWordText(wd, x, y, alpha, s, ts, sec, BT, liq){
+  const a = wd.a || 0, txt = wd.w;
+  if (wd.lat === undefined) wd.lat = LATIN.test(txt);
+  ctx.textAlign = 'center';
+  const col = al => `rgba(${TH.text},${al})`;
+  if (!wd.lat || ts === 'none') {
+    const e = ease(a), pop = ts === 'pop' ? 0.6 + 0.4 * eob(a) : 1;
+    ctx.save(); ctx.translate(x, y + (ts === 'none' ? 0 : (1 - e) * (ts === 'drop' ? -26 : 14)) + Math.sin(sec * 4) * 1.6 * s);
+    ctx.scale(pop * (1 + 0.1 * BT * s), pop * (1 + 0.1 * BT * s)); ctx.fillStyle = col(alpha); ctx.fillText(txt, 0, 0); ctx.restore(); return;
+  }
+  const ch = [...txt], w = ch.map(c => ctx.measureText(c).width), tot = w.reduce((p, c) => p + c, 0);
+  let cx = x - tot / 2;
+  ch.forEach((c, k) => {
+    const u = clamp01((a * (ch.length + 3) - k) / 3);
+    let oy = 0, sc = 1, al = 1;
+    if (ts === 'rise') { oy = (1 - ease(u)) * 16; al = u; }
+    else if (ts === 'pop') { sc = 0.3 + 0.7 * eob(u); al = Math.min(1, u * 2); }
+    else if (ts === 'typewriter') { al = u > 0.05 ? 1 : 0; }
+    else if (ts === 'wave') { oy = (1 - ease(u)) * 10 + Math.sin(sec * 4.5 - k * 0.7) * (2 + 4 * s); al = u; }
+    else if (ts === 'drop') { oy = -(1 - eob(u)) * 30; al = u; }
+    if (liq) oy += Math.sin(sec * 3 + k * 0.8) * (1 + 2.5 * s);
+    sc *= 1 + 0.12 * BT * s;
+    ctx.save(); ctx.translate(cx + w[k] / 2, y + oy); ctx.scale(sc, sc); ctx.fillStyle = col(alpha * al); ctx.fillText(c, 0, 0); ctx.restore();
+    cx += w[k];
+  });
+}
+
 function frame(){
   const now = performance.now(), dt = Math.min(0.05, (now - lastNow) / 1000); lastNow = now;
   const k = rate => 1 - Math.exp(-rate * dt);          // frame-rate independent smoothing
   const playing = sysMode ? sys.playing : !audio.paused;
+  beatUpdate(dt, now);
+  const BT = (S.beat ? beat.v : 0), liq = S.mode === 'liquid';
   if (playing) animT += dt;
   document.body.classList.toggle('paused', !playing && !!(sys.key || audio.src));
   if (S.autoLight) { setAccent(hsl2rgb((animT * 14) % 360)); document.documentElement.style.setProperty('--accent', AC.light); }
@@ -229,11 +326,15 @@ function frame(){
   }
   tx *= S.motion; ty *= S.motion;
   cam.x += (tx - cam.x) * k(1.6); cam.y += (ty - cam.y) * k(1.6);
-  drawBg(animT * 1000, cam);
+  if (liq) drawLiquidBg(animT, BT); else drawBg(animT * 1000, cam);
 
-  ctx.save(); ctx.translate(cam.x, cam.y);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.save(); const zoom = 1 + 0.018 * BT * S.motion;
+  ctx.translate(innerWidth / 2 + cam.x, innerHeight / 2 + cam.y); ctx.scale(zoom, zoom); ctx.translate(-innerWidth / 2, -innerHeight / 2);
+  $('glow').style.opacity = 0.8 + 0.2 * BT;
+  const lg = $('brand').firstChild; if (lg && lg.style) lg.style.transform = `scale(${1 + 0.16 * BT})`;
+  ctx.textBaseline = 'middle';
   const sec = animT;
+  const MOTIONS = ['float', 'orbit', 'wave', 'burst', 'spiral', 'rain', 'drift'], TEXTS = ['rise', 'pop', 'wave', 'drop', 'typewriter'];
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i], age = idx - i;
     const target = (age >= 0 && age <= 2) ? [1, 0.35, 0.12][age] : 0;
@@ -241,24 +342,50 @@ function frame(){
     if (ln.alpha < 0.01) continue;
     const base = ln.alpha;
     ln.words.forEach((wd, wi) => {
-      // gentle floating drift
-      wd.dx = Math.sin(sec * 0.6 + i * 1.7 + wi) * 5 * S.motion; wd.dy = Math.cos(sec * 0.5 + i + wi * 1.3) * 5 * S.motion;
+      const ms = S.mStyle === 'auto' ? MOTIONS[i % MOTIONS.length] : S.mStyle, M = S.motion * (ms === 'calm' ? 0.25 : 1);
+      if (ms === 'orbit') { wd.dx = Math.cos(sec * 0.9 + wi * 1.1) * 13 * M; wd.dy = Math.sin(sec * 0.9 + wi * 1.1) * 13 * M; }
+      else if (ms === 'wave') { wd.dx = 0; wd.dy = Math.sin(sec * 2.2 + wd.x * 0.012) * 11 * M; }
+      else if (ms === 'drift') { wd.dx = (Math.sin(sec * 0.5 + wi * 1.7) + Math.sin(sec * 0.23 + i * 2.1 + wi)) * 7 * M; wd.dy = (Math.cos(sec * 0.43 + wi * 1.3) + Math.cos(sec * 0.29 + i + wi * 2)) * 7 * M; }
+      else { wd.dx = Math.sin(sec * 0.6 + i * 1.7 + wi) * 5 * M; wd.dy = Math.cos(sec * 0.5 + i + wi * 1.3) * 5 * M; }
+      let bx = wd.x, by = wd.y;
+      const wa = clamp01(wd.a || 0);
+      if (ms === 'burst') { const e = eob(wa); bx = ln.cx + (wd.x - ln.cx) * e; by = ln.cy + (wd.y - ln.cy) * e; }          // fly out from the middle of the line
+      else if (ms === 'spiral') { const e = eob(wa), ang = (1 - wa) * 2.6, vx = wd.x - ln.cx, vy = wd.y - ln.cy;           // spiral into place
+        bx = ln.cx + (vx * Math.cos(ang) - vy * Math.sin(ang)) * e; by = ln.cy + (vx * Math.sin(ang) + vy * Math.cos(ang)) * e; }
+      else if (ms === 'rain') { by = wd.y - (1 - eob(wa)) * 220; }                                                         // fall from above
+      wd.px = bx + wd.dx; wd.py = by + wd.dy;
       const sung = t >= wd.t0;
       wd.a = (wd.a || 0) + ((sung && age >= 0 ? 1 : 0) - (wd.a || 0)) * k(7);
       const active = age === 0 && t >= wd.t0 && t < wd.t1;
       wd.s = (wd.s || 0) + ((active ? 1 : 0) - (wd.s || 0)) * k(10);
     });
     for (const [a, b] of ln.links) {
-      const A = ln.words[a], B = ln.words[b];
-      const lp = ease(B.a || 0); if (lp < 0.01) continue;
-      const ax = A.x + A.dx, ay = A.y + A.dy, bx = B.x + B.dx, by = B.y + B.dy;
+      const A = ln.words[a], Bw = ln.words[b];
+      const lp = ease(Bw.a || 0); if (lp < 0.01) continue;
+      const ax = A.px, ay = A.py, bx = Bw.px, by = Bw.py;
       const ex = ax + (bx - ax) * lp, ey = ay + (by - ay) * lp;
       const drawing = lp < 0.98;                                   // line is still being drawn: extra bright
-      const style = S.lineStyle === 'auto' ? ['solid', 'wavy', 'dashed', 'dotted'][(i + a) % 4] : S.lineStyle;
+      if (liq) {                                                    // liquid: flowing glossy ribbons with a drop travelling along them
+        const mx = (ax + ex) / 2, my = (ay + ey) / 2, len = Math.hypot(ex - ax, ey - ay) || 1, nx = -(ey - ay) / len, ny = (ex - ax) / len;
+        const off = Math.sin(sec * 1.4 + a * 1.7 + i) * Math.min(28, len * 0.2) * S.motion + len * 0.08 * Math.sin(i + a);
+        const cpx = mx + nx * off, cpy = my + ny * off;
+        ctx.save(); ctx.lineCap = 'round';
+        ctx.shadowColor = `rgba(${AC.r},${AC.g},${AC.b},${Math.min(1, 0.9 * base * S.glow)})`; ctx.shadowBlur = 26 * S.glow * (1 + 0.8 * BT);
+        ctx.strokeStyle = `rgba(${AC.r},${AC.g},${AC.b},${0.35 * base})`; ctx.lineWidth = (drawing ? 10 : 7) * S.lineW;
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo(cpx, cpy, ex, ey); ctx.stroke();
+        ctx.shadowBlur = 8; ctx.strokeStyle = `rgba(${TH.dot},${0.85 * base})`; ctx.lineWidth = 2 * S.lineW;
+        ctx.beginPath(); ctx.moveTo(ax, ay); ctx.quadraticCurveTo(cpx, cpy, ex, ey); ctx.stroke();
+        if (!drawing && base > 0.3) {
+          const u = (sec * 0.4 + a * 0.31 + i * 0.13) % 1, v = 1 - u, qx = v * v * ax + 2 * v * u * cpx + u * u * ex, qy = v * v * ay + 2 * v * u * cpy + u * u * ey;
+          drawDrop(qx, qy, 4.5, true, base);
+        }
+        ctx.restore(); continue;
+      }
+      const style = S.lineStyle === 'auto' ? ['solid', 'wavy', 'dashed', 'dotted', 'comet'][(i + a) % 5] : S.lineStyle;
       ctx.save();
       ctx.shadowColor = `rgba(${AC.r},${AC.g},${AC.b},${Math.min(1, 0.95 * base * S.glow)})`;
-      ctx.shadowBlur = (drawing ? 22 : 12) * S.glow;
-      ctx.strokeStyle = drawing ? AC.light : `rgba(225,228,250,${0.78 * base})`;
+      ctx.shadowBlur = (drawing ? 22 : 12) * S.glow * (1 + 0.7 * BT);
+      ctx.strokeStyle = drawing ? AC.light : `rgba(${TH.line},${(style === 'comet' ? 0.4 : 0.78) * base})`;
       ctx.lineWidth = (drawing ? 2.6 : 1.7) * S.lineW; ctx.lineCap = 'round';
       if (style === 'dashed') { ctx.setLineDash([10 * S.lineW, 8]); ctx.lineDashOffset = -sec * 16; }
       if (style === 'dotted') { ctx.setLineDash([0.1, 7 * S.lineW + 3]); ctx.lineWidth *= 1.6; ctx.lineDashOffset = -sec * 10; }
@@ -269,29 +396,35 @@ function frame(){
           ctx.lineTo(ax + (ex - ax) * u + nx * o, ay + (ey - ay) * u + ny * o); }
       } else ctx.lineTo(ex, ey);
       ctx.stroke(); ctx.setLineDash([]);
-      if (lp > 0.98 && base > 0.3) {                              // light pulse travelling along the line
+      if (style === 'comet' && !drawing) {                         // a bright comet with a fading tail races along the line
+        const u1 = (sec * 0.55 + a * 0.27 + i * 0.19) % 1, u0 = Math.max(0, u1 - 0.3);
+        const x0 = ax + (bx - ax) * u0, y0 = ay + (by - ay) * u0, x1 = ax + (bx - ax) * u1, y1 = ay + (by - ay) * u1;
+        const g = ctx.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, `rgba(${AC.r},${AC.g},${AC.b},0)`); g.addColorStop(1, AC.light);
+        ctx.strokeStyle = g; ctx.lineWidth = 3.4 * S.lineW; ctx.shadowBlur = 18 * S.glow;
+        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+      } else if (lp > 0.98 && base > 0.3) {                        // light pulse travelling along the line
         const u = (sec * 0.45 + (a * 0.31 + b * 0.17 + i * 0.13)) % 1;
         const px = ax + (bx - ax) * u, py = ay + (by - ay) * u;
-        ctx.shadowBlur = 16 * S.glow; ctx.fillStyle = `rgba(255,255,255,${0.9 * base})`;
+        ctx.shadowBlur = 16 * S.glow; ctx.fillStyle = `rgba(${TH.dot},${0.9 * base})`;
         ctx.beginPath(); ctx.arc(px, py, 2.3, 0, 6.283); ctx.fill();
       }
       ctx.restore();
     }
-    for (const wd of ln.words) {
-      const a = ease(wd.a || 0); if (a < 0.01) continue;
-      const x = wd.x + wd.dx, y = wd.y + wd.dy, s = wd.s;
+    ln.words.forEach((wd, wi) => {
+      const a = ease(wd.a || 0); if (a < 0.01) return;
+      const x = wd.px, y = wd.py, s = wd.s;
       if (s > 0.02) {
-        const pulse = 1 + 0.08 * Math.sin(sec * 5);
-        const g = ctx.createRadialGradient(x, y, 0, x, y, 80 * pulse);
-        g.addColorStop(0, `rgba(${AC.r},${AC.g},${AC.b},${Math.min(1, 0.55 * s * S.glow)})`); g.addColorStop(1, `rgba(${AC.r},${AC.g},${AC.b},0)`);
-        ctx.fillStyle = g; ctx.fillRect(x - 90, y - 90, 180, 180);
+        const pulse = 1 + 0.08 * Math.sin(sec * 5), R = (liq ? 115 : 80) * pulse;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+        g.addColorStop(0, `rgba(${AC.r},${AC.g},${AC.b},${Math.min(1, 0.55 * s * S.glow * (1 + 0.8 * BT))})`); g.addColorStop(1, `rgba(${AC.r},${AC.g},${AC.b},0)`);
+        ctx.fillStyle = g; ctx.fillRect(x - R, y - R, R * 2, R * 2);
       }
-      const r = (5 + 5 * s) * (0.4 + 0.6 * a);
-      star(x, y, r, s > 0.5 ? AC.light : `rgba(220,225,255,${base * a})`);
-      ctx.font = `${s > 0.5 ? 600 : 400} ${(13 + 22 * s) * S.fontScale}px ${FONT}`;
-      ctx.fillStyle = `rgba(235,236,250,${(0.8 + 0.2 * s) * base * a})`;
-      ctx.fillText(wd.w, x, y + (16 + 10 * s) * S.fontScale + (1 - a) * 10);
-    }
+      if (liq) drawDrop(x, y, (6 + 9 * s * (1 + 0.4 * BT)) * (0.4 + 0.6 * a), s > 0.5, base * a);
+      else star(x, y, (5 + 5 * s * (1 + 0.45 * BT)) * (0.4 + 0.6 * a), s > 0.5 ? AC.light : `rgba(${TH.node},${base * a})`);
+      ctx.font = `${s > 0.5 ? 600 : (liq ? 500 : 400)} ${(13 + 22 * s) * S.fontScale}px ${FONT}`;
+      const ts = S.textAnim === 'auto' ? TEXTS[(i + wi) % TEXTS.length] : S.textAnim;
+      drawWordText(wd, x, y + (16 + 10 * s) * S.fontScale + (liq ? 8 : 0), (0.8 + 0.2 * s) * base * a, s, ts, sec, BT, liq);
+    });
   }
   ctx.restore();
   if (!sysMode && (!audio.paused || audio.duration)) $('seek').value = (audio.currentTime / audio.duration) * 1000 || 0;
@@ -304,6 +437,7 @@ async function openSong(){
   const f = await window.api.openAudio(); if (!f) return;
   audio.src = 'file:///' + f.path.replace(/\\/g, '/');
   $('title').textContent = f.name;
+  if (!beat.fileSrc && S.beat) { try { beatConnect(audio, true); beat.fileSrc = true; } catch {} }
   audio.play(); $('play').textContent = t_('pause');
   if (f.lrc) setLyrics(f.lrc); else { lines = []; fetchLyrics(f.name); }
 }
@@ -321,6 +455,7 @@ let idle; addEventListener('mousemove', () => { document.body.classList.remove('
 $('np').onclick = async () => {
   const ok = await window.api.startNowPlaying();
   if (!ok) { $('status').textContent = t_('winonly'); return; }
+  startBeatCapture();
   audio.pause(); sysMode = true; $('seek').style.display = 'none'; $('play').style.display = 'none';
   $('status').textContent = t_('waiting');
 };
@@ -387,6 +522,13 @@ window.api.onNowPlaying(list => {
   const e = document.createElement('span'); e.className = 'sw'; e.style.background = c;
   e.onclick = () => { S.accent = c; applySettings(); }; $('sws').appendChild(e);
 });
+$('mode').onchange = e => { S.mode = e.target.value; applySettings(); };
+$('modebtn').onclick = () => { S.mode = S.mode === 'liquid' ? 'normal' : 'liquid'; applySettings(); };
+$('tanim').onchange = e => { S.textAnim = e.target.value; applySettings(); };
+$('theme').onchange = e => { S.theme = e.target.value; applySettings(); };
+$('mstyle').onchange = e => { S.mStyle = e.target.value; applySettings(); };
+$('beatchk').onchange = e => { S.beat = e.target.checked; applySettings(); if (S.beat) startBeatCapture(); };
+$('bgain').oninput = e => { S.beatGain = parseFloat(e.target.value); applySettings(); };
 $('lstyle').onchange = e => { S.lineStyle = e.target.value; applySettings(); };
 $('lwidth').oninput = e => { S.lineW = parseFloat(e.target.value); applySettings(); };
 $('autolight').onchange = e => { S.autoLight = e.target.checked; applySettings(); };

@@ -2,49 +2,60 @@
 <html><head><meta charset="utf-8"><title>Syno Music</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; connect-src https://lrclib.net; media-src file: blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
 <style>
-  html,body{margin:0;height:100%;background:#05060d;color:#e8e8f5;font-family:'Segoe UI','Noto Sans','Yu Gothic UI','Microsoft YaHei UI','Malgun Gothic','Nirmala UI','Leelawadee UI','Segoe UI Emoji',system-ui,sans-serif;overflow:hidden}
+  :root{--bg:#05060d;--fg:#e8e8f5;--btn:rgba(40,43,70,.7);--btnh:rgba(70,75,115,.85);--bd:rgba(255,255,255,.14);--panel:rgba(14,15,26,.95);--bgA:rgba(5,6,13,.55);--glass:rgba(18,20,36,.55);--accent:#ff6a4d}
+  body.light{--bg:#f3f4fb;--fg:#1a1c2e;--btn:rgba(255,255,255,.8);--btnh:rgba(235,237,250,.95);--bd:rgba(30,35,80,.16);--panel:rgba(255,255,255,.96);--bgA:rgba(243,244,251,.6);--glass:rgba(255,255,255,.6)}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);transition:background .5s,color .5s;font-family:'Segoe UI','Noto Sans','Yu Gothic UI','Microsoft YaHei UI','Malgun Gothic','Nirmala UI','Leelawadee UI','Segoe UI Emoji',system-ui,sans-serif;overflow:hidden}
   canvas{position:fixed;inset:0;width:100%;height:100%}
-  #glow{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 90px 8px rgba(255,90,60,.45)}
-  #bar{position:fixed;left:0;right:0;bottom:0;padding:14px 22px;display:flex;gap:12px;align-items:center;
-       background:linear-gradient(transparent,rgba(5,6,13,.92));transition:opacity .4s}
-  body.idle #bar{opacity:0}
-  button{background:#1b1d2e;color:#fff;border:1px solid #33364d;border-radius:20px;padding:8px 16px;cursor:pointer;font-size:14px}
-  button:hover{background:#2a2d45}
-  #title{flex:1;font-size:14px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  input[type=range]{flex:2;accent-color:#ff6a4d}
-  #brand{position:fixed;top:16px;left:20px;display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:.5px;animation:fadein 1.2s ease both}
-  #brand img{width:40px;height:40px;border-radius:22%;object-fit:cover;filter:drop-shadow(0 0 8px rgba(120,130,255,.7));animation:bob 4s ease-in-out infinite}
-  @keyframes bob{50%{transform:translateY(-3px)}} @keyframes fadein{from{opacity:0;transform:translateY(-8px)}}
-  #bar button{transition:background .25s,transform .15s} #bar button:active{transform:scale(.94)}
+  #glow{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 90px 8px rgba(255,90,60,.45);transition:filter .5s}
+  #bar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);max-width:calc(100% - 36px);padding:8px 12px;display:flex;gap:8px;align-items:center;
+       background:var(--glass);border:1px solid var(--bd);border-radius:30px;backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);
+       box-shadow:0 8px 30px rgba(0,0,0,.25);transition:opacity .5s,transform .5s cubic-bezier(.2,.8,.2,1);z-index:4}
+  body.idle #bar{opacity:0;transform:translateX(-50%) translateY(14px)}
+  button{background:var(--btn);color:var(--fg);border:1px solid var(--bd);border-radius:20px;padding:8px 14px;cursor:pointer;font-size:13px;font-family:inherit;transition:background .25s,transform .15s}
+  button:hover{background:var(--btnh)} button:active{transform:scale(.94)}
+  #title{max-width:240px;font-size:13px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 6px}
+  input[type=range]{flex:2;accent-color:var(--accent)}
+  #brand{position:fixed;top:16px;left:20px;display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:.5px;animation:fadein 1.2s ease 1.2s both}
+  #brand img{width:40px;height:40px;border-radius:22%;object-fit:cover;filter:drop-shadow(0 0 8px rgba(120,130,255,.7))}
+  @keyframes fadein{from{opacity:0;transform:translateY(-8px)}}
   #status{position:fixed;top:68px;left:22px;transition:opacity .5s;font-size:13px;opacity:.55}
-  #panel{position:fixed;top:0;right:0;bottom:0;width:290px;padding:20px;box-sizing:border-box;background:rgba(14,15,26,.94);
-    border-left:1px solid #2a2d45;transform:translateX(100%);transition:transform .35s cubic-bezier(.2,.8,.2,1);overflow:auto;z-index:5}
+  #panel{position:fixed;top:0;right:0;bottom:0;width:300px;padding:20px;box-sizing:border-box;background:var(--panel);backdrop-filter:blur(14px);
+    border-left:1px solid var(--bd);transform:translateX(100%);transition:transform .45s cubic-bezier(.2,.8,.2,1);overflow:auto;z-index:5}
   #panel.open{transform:none} #panel h3{margin:0 0 14px} #panel label{display:block;font-size:13px;margin:14px 0 4px;opacity:.85}
-  #panel input[type=range],#panel select{width:100%} #panel select{background:#1b1d2e;color:#fff;border:1px solid #33364d;border-radius:8px;padding:6px}
-  .sw{display:inline-block;width:26px;height:26px;border-radius:50%;margin:0 6px 6px 0;cursor:pointer;border:2px solid transparent}
-  .sw:hover{border-color:#fff} .row{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px}
+  #panel input[type=range],#panel select{width:100%} #panel select{background:var(--btn);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:6px}
+  .sw{display:inline-block;width:26px;height:26px;border-radius:50%;margin:0 6px 6px 0;cursor:pointer;border:2px solid transparent;transition:transform .2s}
+  .sw:hover{border-color:var(--fg);transform:scale(1.15)} .row{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px}
+  body.liquid #bar{backdrop-filter:blur(30px) saturate(2);-webkit-backdrop-filter:blur(30px) saturate(2);background:linear-gradient(135deg,rgba(255,255,255,.2),rgba(255,255,255,.04));
+    border:1px solid rgba(255,255,255,.3);border-radius:40px;box-shadow:inset 0 1px 0 rgba(255,255,255,.5),inset 0 -10px 20px rgba(255,255,255,.05),0 14px 44px rgba(0,0,0,.35)}
+  body.liquid button{background:linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.32);box-shadow:inset 0 1px 0 rgba(255,255,255,.55);border-radius:28px}
+  body.liquid #panel{backdrop-filter:blur(34px) saturate(1.8);background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.05));border-left:1px solid rgba(255,255,255,.28)}
+  body.liquid #brand img{border-radius:50%} body.liquid .sw{box-shadow:inset 0 2px 4px rgba(255,255,255,.6),0 2px 10px rgba(0,0,0,.3)}
+  body.light.liquid #bar,body.light.liquid button{border-color:rgba(30,35,80,.2)}
   body.nobrand #brand{display:none}
-  body.fs #bar{justify-content:flex-end} body.fs #bar>*:not(#gear){display:none} body.fs #brand,body.fs #status{display:none}
-  #hold{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);padding:10px 18px;border-radius:20px;background:rgba(14,15,26,.9);
-        border:1px solid #33364d;font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:6;min-width:200px;text-align:center}
-  #hold.on{opacity:1} #hold i{display:block;height:3px;margin-top:8px;border-radius:2px;background:var(--accent,#ff6a4d);width:0}
-  #pz{position:fixed;inset:0;pointer-events:none;display:flex;align-items:center;justify-content:center;opacity:0;
-      background:rgba(5,6,13,.5);transition:opacity .45s ease;z-index:3}
-  #pz>div{display:flex;flex-direction:column;align-items:center;gap:18px} #pz img{width:120px;height:120px;filter:drop-shadow(0 0 28px rgba(120,130,255,.8));transform:scale(.85);transition:transform .45s ease}
-  body.paused #pz img{transform:scale(1)}
-  #pz span{font-size:22px;letter-spacing:6px;color:rgba(255,255,255,.85);text-shadow:0 0 30px var(--accent,#ff6a4d);transform:scale(.8);transition:transform .45s ease}
-  body.paused #pz{opacity:1} body.paused #pz>div{display:flex;flex-direction:column;align-items:center;gap:18px} #pz img{width:120px;height:120px;filter:drop-shadow(0 0 28px rgba(120,130,255,.8));transform:scale(.85);transition:transform .45s ease}
-  body.paused #pz img{transform:scale(1)}
-  #pz span{transform:scale(1)}
-  body.paused #glow{filter:saturate(.4) brightness(.7)}
+  body.fs #bar{left:auto;right:18px;transform:none;padding:6px} body.fs #bar>*:not(#gear){display:none} body.fs #brand,body.fs #status{display:none}
+  #hold{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);padding:10px 18px;border-radius:20px;background:var(--panel);
+        border:1px solid var(--bd);font-size:14px;opacity:0;transition:opacity .25s;pointer-events:none;z-index:6;min-width:200px;text-align:center}
+  #hold.on{opacity:1} #hold i{display:block;height:3px;margin-top:8px;border-radius:2px;background:var(--accent);width:0}
+  #pz{position:fixed;inset:0;pointer-events:none;display:flex;align-items:center;justify-content:center;opacity:0;background:var(--bgA);transition:opacity .5s ease;z-index:3}
+  #pz>div{display:flex;flex-direction:column;align-items:center;gap:18px}
+  #pz img{width:120px;height:120px;filter:drop-shadow(0 0 28px rgba(120,130,255,.8));transform:scale(.85);transition:transform .5s cubic-bezier(.2,.8,.2,1)}
+  #pz span{font-size:22px;letter-spacing:6px;color:var(--fg);opacity:.85;text-shadow:0 0 30px var(--accent)}
+  body.paused #pz{opacity:1} body.paused #pz img{transform:scale(1)} body.paused #glow{filter:saturate(.4) brightness(.7)}
+  #intro{position:fixed;inset:0;z-index:9;background:var(--bg);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:16px;
+         animation:introOut .9s ease 1.5s forwards;pointer-events:none}
+  #intro img{width:130px;height:130px;filter:drop-shadow(0 0 40px rgba(120,130,255,.9));animation:introLogo 1.6s cubic-bezier(.2,.8,.2,1) both}
+  #intro b{font-size:28px;letter-spacing:6px;animation:introTxt 1.4s ease .3s both}
+  @keyframes introLogo{from{transform:scale(.3) rotate(-12deg);opacity:0}60%{transform:scale(1.08)}to{transform:none;opacity:1}}
+  @keyframes introTxt{from{opacity:0;letter-spacing:18px}to{opacity:1}} @keyframes introOut{to{opacity:0;visibility:hidden}}
 </style></head>
 <body>
-<canvas id="c"></canvas><div id="glow"></div><div id="hold"><span data-i="holdesc"></span><i id="holdbar"></i></div><div id="pz"><div><img src="logo.png"><span>&#10074;&#10074;</span></div></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status"></div>
+<div id="intro"><img src="logo.png"><b>SYNO MUSIC</b></div><canvas id="c"></canvas><div id="glow"></div><div id="hold"><span data-i="holdesc"></span><i id="holdbar"></i></div><div id="pz"><div><img src="logo.png"><span>&#10074;&#10074;</span></div></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status"></div>
 <div id="bar">
   <button id="open" data-i="open"></button>
   <button id="lrc" data-i="lrc"></button>
   <button id="np" data-i="np"></button>
   <button id="offm" title="Lyrics earlier ([)">&minus;</button><span id="off" style="font-size:13px;width:46px;text-align:center">0.0s</span><button id="offp" title="Lyrics later (])">+</button>
+  <button id="modebtn" title="Normal / Liquid mode">&#128167;</button>
   <button id="gear" title="Settings">&#9881;</button>
   <button id="fs" title="Fullscreen (F)">&#x26F6;</button>
   <button id="play">Play</button>
@@ -54,6 +65,16 @@
 <div id="panel">
   <h3 data-i="settings"></h3>
   <label data-i="language"></label><select id="lang"></select>
+  <label data-i="mode"></label>
+  <select id="mode"><option value="normal">Normal</option><option value="liquid">Liquid</option></select>
+  <label data-i="tanim"></label>
+  <select id="tanim"><option value="auto">Auto (different per word)</option><option value="rise">Rise</option><option value="pop">Pop</option><option value="wave">Wave</option><option value="drop">Drop</option><option value="typewriter">Typewriter</option><option value="none">None</option></select>
+  <label data-i="theme"></label>
+  <select id="theme"><option value="auto">Auto (follow Windows)</option><option value="dark">Dark</option><option value="light">Light</option></select>
+  <label data-i="mstyle"></label>
+  <select id="mstyle"><option value="auto">Auto (changes per line)</option><option value="float">Float</option><option value="orbit">Orbit</option><option value="wave">Wave</option><option value="burst">Burst</option><option value="spiral">Spiral</option><option value="rain">Rain</option><option value="drift">Drift</option><option value="calm">Calm</option></select>
+  <div class="row"><input type="checkbox" id="beatchk"><span data-i="beat"></span></div>
+  <label><span data-i="beatgain"></span>: <span id="bgv"></span></label><input type="range" id="bgain" min="0.5" max="2" step="0.1">
   <label data-i="accent"></label>
   <div id="sws"></div><input type="color" id="accent">
   <label data-i="source"></label>
@@ -63,7 +84,7 @@
   <label><span data-i="glow"></span>: <span id="glv"></span></label><input type="range" id="glow2" min="0" max="2" step="0.1">
   <label><span data-i="motion"></span>: <span id="mov"></span></label><input type="range" id="motion" min="0" max="2" step="0.1">
   <label data-i="linestyle"></label>
-  <select id="lstyle"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="wavy">Wavy</option><option value="auto">Auto (changes per line)</option></select>
+  <select id="lstyle"><option value="solid">Solid</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="comet">Comet</option><option value="wavy">Wavy</option><option value="auto">Auto (changes per line)</option></select>
   <label><span data-i="linewidth"></span>: <span id="lwv"></span></label><input type="range" id="lwidth" min="0.5" max="3" step="0.1">
   <div class="row"><input type="checkbox" id="autolight"><span data-i="autolight"></span></div>
   <div class="row"><input type="checkbox" id="stars"><span data-i="stars"></span></div>

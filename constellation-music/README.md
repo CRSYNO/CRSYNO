@@ -24,6 +24,15 @@ Go to the [Releases page](https://github.com/CRSYNO/CRSYNO/releases) and downloa
 
 Language (28), accent color, music source, lyric timing, text size, glow, motion, line style (solid, dashed, dotted, wavy, auto), line thickness, auto light-color change, starfield, logo, always on top.
 
+## Modes and motion
+
+- **Normal / Liquid mode:** the 💧 button in the bottom bar (or Settings) switches between the starry **Normal** look and **Liquid**, with flowing colour blobs, glossy ribbons, droplets and a liquid-glass interface.
+- **Dark / Light theme:** Settings, Theme (Auto follows Windows).
+- **React to the beat:** the screen pulses with the bass of the music. It listens to the audio your PC is playing (processed on your computer only, nothing is recorded or sent). Turn it off or change sensitivity in Settings.
+- **Text animation:** letters rise, pop, wave, drop or type in (Auto gives each word a different one).
+- **Motion style:** float, orbit, wave, burst, spiral, rain, drift or calm (Auto gives each line its own).
+- **Line style:** solid, dashed, dotted, comet, wavy, or Auto.
+
 ## Tips
 
 - **Works with** Spotify, YouTube, YouTube Music, Chrome, Edge and other players. With several tabs or apps open it picks the one that is playing; you can choose a source in Settings.
