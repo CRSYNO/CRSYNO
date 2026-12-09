@@ -17,6 +17,13 @@
   @keyframes bob{50%{transform:translateY(-3px)}} @keyframes fadein{from{opacity:0;transform:translateY(-8px)}}
   #bar button{transition:background .25s,transform .15s} #bar button:active{transform:scale(.94)}
   #status{position:fixed;top:68px;left:22px;transition:opacity .5s;font-size:13px;opacity:.55}
+  #panel{position:fixed;top:0;right:0;bottom:0;width:290px;padding:20px;box-sizing:border-box;background:rgba(14,15,26,.94);
+    border-left:1px solid #2a2d45;transform:translateX(100%);transition:transform .35s cubic-bezier(.2,.8,.2,1);overflow:auto;z-index:5}
+  #panel.open{transform:none} #panel h3{margin:0 0 14px} #panel label{display:block;font-size:13px;margin:14px 0 4px;opacity:.85}
+  #panel input[type=range],#panel select{width:100%} #panel select{background:#1b1d2e;color:#fff;border:1px solid #33364d;border-radius:8px;padding:6px}
+  .sw{display:inline-block;width:26px;height:26px;border-radius:50%;margin:0 6px 6px 0;cursor:pointer;border:2px solid transparent}
+  .sw:hover{border-color:#fff} .row{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px}
+  body.nobrand #brand{display:none}
 </style></head>
 <body>
 <canvas id="c"></canvas><div id="glow"></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status">Open a song to begin</div>
@@ -25,10 +32,26 @@
   <button id="lrc">Load .lrc</button>
   <button id="np">Now Playing: Spotify / YouTube / Chrome</button>
   <button id="offm" title="Lyrics earlier ([)">&minus;</button><span id="off" style="font-size:13px;width:46px;text-align:center">0.0s</span><button id="offp" title="Lyrics later (])">+</button>
+  <button id="gear" title="Settings">&#9881;</button>
   <button id="fs" title="Fullscreen (F)">&#x26F6;</button>
   <button id="play">Play</button>
   <span id="title"></span>
   <input id="seek" type="range" min="0" max="1000" value="0">
+</div>
+<div id="panel">
+  <h3>Settings</h3>
+  <label>Accent color</label>
+  <div id="sws"></div><input type="color" id="accent">
+  <label>Music source (Chrome tabs, Spotify...)</label>
+  <select id="source"><option value="auto">Auto-detect (what's playing)</option></select>
+  <label>Lyric timing offset: <span id="offv">0</span>s</label><input type="range" id="offs" min="-5" max="5" step="0.05" value="0">
+  <label>Text size: <span id="fsv"></span></label><input type="range" id="fscale" min="0.7" max="1.8" step="0.05">
+  <label>Glow strength: <span id="glv"></span></label><input type="range" id="glow2" min="0" max="2" step="0.1">
+  <label>Animation / motion: <span id="mov"></span></label><input type="range" id="motion" min="0" max="2" step="0.1">
+  <div class="row"><input type="checkbox" id="stars"><span>Twinkling background stars</span></div>
+  <div class="row"><input type="checkbox" id="brandchk"><span>Show logo and name</span></div>
+  <div class="row"><input type="checkbox" id="ontop"><span>Always on top</span></div>
+  <div class="row"><button id="reset">Reset to defaults</button><button id="closep">Close</button></div>
 </div>
 <audio id="a"></audio>
 <script src="renderer.js"></script>

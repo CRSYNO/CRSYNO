@@ -3,6 +3,24 @@ const audio = document.getElementById('a');
 const $ = id => document.getElementById(id);
 let lines = [];           // {t, end, words:[{w,t0,t1,x,y}]}
 let curIdx = -1;
+// ---------- settings ----------
+const DEF = { accent: '#ff6a4d', fontScale: 1, glow: 1, motion: 1, stars: true, brand: true, onTop: false, source: 'auto' };
+let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('settings') || '{}'));
+let AC = {};
+function hex2rgb(h){ const n = parseInt(h.slice(1), 16); return { r: n >> 16, g: (n >> 8) & 255, b: n & 255 }; }
+function applySettings(){
+  localStorage.setItem('settings', JSON.stringify(S));
+  const c = hex2rgb(S.accent);
+  AC = { ...c, light: `rgb(${Math.round(c.r + (255 - c.r) * .3)},${Math.round(c.g + (255 - c.g) * .3)},${Math.round(c.b + (255 - c.b) * .3)})` };
+  $('glow').style.boxShadow = `inset 0 0 90px 8px rgba(${c.r},${c.g},${c.b},${0.45 * S.glow})`;
+  document.documentElement.style.setProperty('--accent', S.accent);
+  document.querySelectorAll('input[type=range]').forEach(i => i.style.accentColor = S.accent);
+  document.body.classList.toggle('nobrand', !S.brand);
+  window.api.setOnTop(S.onTop);
+  $('accent').value = S.accent; $('fscale').value = S.fontScale; $('glow2').value = S.glow; $('motion').value = S.motion;
+  $('stars').checked = S.stars; $('brandchk').checked = S.brand; $('ontop').checked = S.onTop;
+  $('fsv').textContent = S.fontScale + 'x'; $('glv').textContent = S.glow; $('mov').textContent = S.motion;
+}
 let sysMode = false, sys = { base: 0, wall: 0, playing: false, key: '' };
 let offset = parseFloat(localStorage.getItem('offset') || '0');
 function getTime(){
@@ -12,11 +30,13 @@ function getTime(){
 }
 function setOffset(v){
   offset = Math.round(v * 100) / 100; localStorage.setItem('offset', offset);
+  if ($('offs')) { $('offs').value = offset; $('offv').textContent = offset; }
   $('off').textContent = (offset > 0 ? '+' : '') + offset.toFixed(2).replace(/0$/, '') + 's';
 }
 // background starfield
 const bg = Array.from({ length: 140 }, (_, i) => { const r = rng(i * 31 + 7); return { x: r(), y: r(), s: r() * 1.4 + 0.3, p: r() * 6 }; });
 function drawBg(t, cam){
+  if (!S.stars) return;
   for (const s of bg) {
     ctx.fillStyle = `rgba(200,205,255,${0.15 + 0.2 * Math.sin(t * 0.0008 + s.p)})`;
     ctx.fillRect(s.x * innerWidth + cam.x * s.s * 0.3, s.y * innerHeight + cam.y * s.s * 0.3, s.s, s.s);
@@ -118,6 +138,7 @@ function frame(){
     const w = ln.words.find(w => t >= w.t0 && t < w.t1) || ln.words.filter(w => t >= w.t0).pop();
     if (w) { tx = (innerWidth / 2 - w.x) * 0.3; ty = (innerHeight / 2 - w.y) * 0.3; }
   }
+  tx *= S.motion; ty *= S.motion;
   cam.x += (tx - cam.x) * k(1.6); cam.y += (ty - cam.y) * k(1.6);
   drawBg(now, cam);
 
@@ -132,7 +153,7 @@ function frame(){
     const base = ln.alpha;
     ln.words.forEach((wd, wi) => {
       // gentle floating drift
-      wd.dx = Math.sin(sec * 0.6 + i * 1.7 + wi) * 5; wd.dy = Math.cos(sec * 0.5 + i + wi * 1.3) * 5;
+      wd.dx = Math.sin(sec * 0.6 + i * 1.7 + wi) * 5 * S.motion; wd.dy = Math.cos(sec * 0.5 + i + wi * 1.3) * 5 * S.motion;
       const sung = t >= wd.t0;
       wd.a = (wd.a || 0) + ((sung && age >= 0 ? 1 : 0) - (wd.a || 0)) * k(7);
       const active = age === 0 && t >= wd.t0 && t < wd.t1;
@@ -151,14 +172,14 @@ function frame(){
       if (s > 0.02) {
         const pulse = 1 + 0.08 * Math.sin(sec * 5);
         const g = ctx.createRadialGradient(x, y, 0, x, y, 80 * pulse);
-        g.addColorStop(0, `rgba(255,110,90,${0.55 * s})`); g.addColorStop(1, 'rgba(255,110,90,0)');
+        g.addColorStop(0, `rgba(${AC.r},${AC.g},${AC.b},${Math.min(1, 0.55 * s * S.glow)})`); g.addColorStop(1, `rgba(${AC.r},${AC.g},${AC.b},0)`);
         ctx.fillStyle = g; ctx.fillRect(x - 90, y - 90, 180, 180);
       }
       const r = (5 + 5 * s) * (0.4 + 0.6 * a);
-      star(x, y, r, s > 0.5 ? '#ff8a73' : `rgba(220,225,255,${base * a})`);
-      ctx.font = `${s > 0.5 ? 600 : 400} ${13 + 22 * s}px Segoe UI, system-ui, sans-serif`;
+      star(x, y, r, s > 0.5 ? AC.light : `rgba(220,225,255,${base * a})`);
+      ctx.font = `${s > 0.5 ? 600 : 400} ${(13 + 22 * s) * S.fontScale}px Segoe UI, system-ui, sans-serif`;
       ctx.fillStyle = `rgba(235,236,250,${(0.8 + 0.2 * s) * base * a})`;
-      ctx.fillText(wd.w, x, y + 16 + 10 * s + (1 - a) * 10);
+      ctx.fillText(wd.w, x, y + (16 + 10 * s) * S.fontScale + (1 - a) * 10);
     }
   }
   ctx.restore();
@@ -192,14 +213,41 @@ $('np').onclick = async () => {
   audio.pause(); sysMode = true; $('seek').style.display = 'none'; $('play').style.display = 'none';
   $('status').textContent = 'Waiting for music... play something in Spotify or YouTube';
 };
-window.api.onNowPlaying(d => {
+let lastList = '';
+const friendly = a => /chrome/i.test(a) ? 'Chrome (YouTube / YouTube Music)' : /spotify/i.test(a) ? 'Spotify' : /msedge/i.test(a) ? 'Edge' :
+  /firefox/i.test(a) ? 'Firefox' : /brave/i.test(a) ? 'Brave' : /opera/i.test(a) ? 'Opera' : /youtube|th-ch/i.test(a) ? 'YouTube Music app' : a.replace(/\.exe$/i, '');
+function refreshSources(list){
+  const sig = list.map(s => s.app + s.title).join('|');
+  if (sig === lastList) return; lastList = sig;
+  const sel = $('source');
+  sel.innerHTML = '<option value="auto">Auto-detect (what\'s playing)</option>' +
+    [...new Set(list.map(s => s.app))].map(a => `<option value="${a}">${friendly(a)} - ${list.filter(s => s.app === a).map(s => s.title).join(' / ').slice(0, 40)}</option>`).join('');
+  sel.value = list.some(s => s.app === S.source) ? S.source : 'auto';
+}
+function pickSession(list){
+  const live = list.filter(s => s.title);
+  if (!live.length) return null;
+  if (S.source !== 'auto') {
+    const own = live.filter(s => s.app === S.source);
+    if (own.length) return own.find(s => s.playing) || own[0];
+  }
+  const playing = live.filter(s => s.playing);
+  // stay on the current track while it is still playing (no flapping between tabs)
+  const sticky = playing.find(s => s.title + '|' + s.artist === sys.key);
+  if (sticky) return sticky;
+  if (playing.length) return playing.sort((a, b) => b.updated - a.updated)[0];   // newest playing wins
+  return live.find(s => s.title + '|' + s.artist === sys.key) || live[0];
+}
+window.api.onNowPlaying(list => {
   if (!sysMode) return;
-  if (d.none || !d.title) { $('title').textContent = ''; return; }
+  if (!Array.isArray(list)) list = [list];
+  refreshSources(list);
+  const d = pickSession(list);
+  if (!d) { $('title').textContent = ''; return; }
   const now = Date.now();
   let pos = d.pos;
   if (d.playing && d.updated) pos += Math.max(0, Math.min(now - d.updated, 5000)) / 1000;
-  // only resync the clock if it drifted, to avoid jitter
-  if (Math.abs(getTime() - pos) > 0.35 || sys.playing !== d.playing) { sys.base = pos; sys.wall = now; }
+  if (Math.abs(getTime() - offset - pos) > 0.35 || sys.playing !== d.playing) { sys.base = pos; sys.wall = now; }
   sys.playing = d.playing;
   const key = d.title + '|' + d.artist;
   if (key !== sys.key) {
@@ -209,14 +257,19 @@ window.api.onNowPlaying(d => {
   }
 });
 
-$('offm').onclick = () => setOffset(offset - 0.25);
-$('offp').onclick = () => setOffset(offset + 0.25);
-$('fs').onclick = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
-addEventListener('keydown', e => {
-  if (e.key === '[') setOffset(offset - 0.25);
-  if (e.key === ']') setOffset(offset + 0.25);
-  if (e.key === 'f' || e.key === 'F11') $('fs').click();
+// ---------- settings panel wiring ----------
+['#ff6a4d', '#ff4d8d', '#4dc3ff', '#7cff6a', '#ffd24d', '#b583ff', '#ffffff'].forEach(c => {
+  const e = document.createElement('span'); e.className = 'sw'; e.style.background = c;
+  e.onclick = () => { S.accent = c; applySettings(); }; $('sws').appendChild(e);
 });
-setOffset(offset);
-// on Windows, start in Now Playing mode automatically
-window.api.startNowPlaying().then(ok => { if (ok) $('np').click(); });
+const bind = (id, key, conv = parseFloat) => $(id).oninput = e => { S[key] = conv(e.target.value); applySettings(); };
+bind('accent', 'accent', v => v); bind('fscale', 'fontScale'); bind('glow2', 'glow'); bind('motion', 'motion');
+$('stars').onchange = e => { S.stars = e.target.checked; applySettings(); };
+$('brandchk').onchange = e => { S.brand = e.target.checked; applySettings(); };
+$('ontop').onchange = e => { S.onTop = e.target.checked; applySettings(); };
+$('source').onchange = e => { S.source = e.target.value; sys.key = ''; applySettings(); };
+$('offs').oninput = e => setOffset(parseFloat(e.target.value));
+$('gear').onclick = () => $('panel').classList.toggle('open');
+$('closep').onclick = () => $('panel').classList.remove('open');
+$('reset').onclick = () => { S = Object.assign({}, DEF); setOffset(0); applySettings(); };
+applySettings();

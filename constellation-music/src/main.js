@@ -14,18 +14,18 @@ function Await($t,$r){$n=$g.MakeGenericMethod($r).Invoke($null,@($t));$n.Wait(-1
 [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties,Windows.Media.Control,ContentType=WindowsRuntime]|Out-Null
 $mgr=Await([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
 while($true){
-  $s=$mgr.GetCurrentSession()
-  if($s -eq $null){ '{"none":true}' }
-  else{
+  $out=@()
+  foreach($s in $mgr.GetSessions()){
     $p=Await($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
     $tl=$s.GetTimelineProperties(); $pb=$s.GetPlaybackInfo()
-    [pscustomobject]@{
+    $out+=[pscustomobject]@{
       title=$p.Title; artist=$p.Artist; app=$s.SourceAppUserModelId;
       playing=([int]$pb.PlaybackStatus -eq 4);
       pos=$tl.Position.TotalSeconds; dur=$tl.EndTime.TotalSeconds;
       updated=$tl.LastUpdatedTime.ToUnixTimeMilliseconds()
-    } | ConvertTo-Json -Compress
+    }
   }
+  ConvertTo-Json -InputObject @($out) -Compress
   [Console]::Out.Flush(); Start-Sleep -Milliseconds 500
 }`;
 
@@ -46,6 +46,7 @@ function startNowPlaying(win) {
   ps.on('exit', () => { ps = null; });
 }
 app.on('quit', () => ps && ps.kill());
+ipcMain.handle('set-on-top', (e, v) => { BrowserWindow.fromWebContents(e.sender).setAlwaysOnTop(!!v); });
 ipcMain.handle('start-now-playing', e => { startNowPlaying(BrowserWindow.fromWebContents(e.sender)); return process.platform === 'win32'; });
 
 function createWindow() {
