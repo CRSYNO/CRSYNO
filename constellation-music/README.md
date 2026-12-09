@@ -1,12 +1,44 @@
+<p align="center"><img src="src/logo.png" width="96" alt="Syno Music logo"></p>
+
 # Syno Music
 
-A music player where synced lyrics appear as a constellation: each word is a star, lines connect them, and the current word glows. 
+Lyrics that float like stars. Each word of the song becomes a star, lines draw between them, and the word being sung glows.
 
-- **Now Playing mode (Windows):** click "Now Playing" and play music in Spotify, YouTube (Chrome, Edge, etc.) or any player that shows media controls. The app reads the current track and position from Windows and shows the lyrics in sync. No logins or API keys.
-- Keys: `[` and `]` shift lyric timing by 0.25s (saved), `F` toggles fullscreen, Space plays or pauses a local file. On Windows the app starts in Now Playing mode.
-- Works with Spotify, YouTube, YouTube Music (music.youtube.com or the desktop app), Chrome, Edge and more. With several tabs or apps open it auto-picks the one that is playing; choose a source manually in Settings (gear).
-- Lyrics work in any language (Japanese, Chinese, Thai are split into words; Arabic, Hebrew, Persian, Urdu lay out right-to-left). The menus are translated into 28 languages including Malayalam, Hindi, Arabic, Japanese and more: pick one in Settings.
-- Fullscreen (`F` or the button) hides everything except the settings gear; hold ESC for about a second to exit. Settings has line style (solid, dashed, dotted, wavy, auto), line thickness and an auto light-color change mode.
-- Open a song (mp3/wav/flac/ogg/m4a). A `.lrc` file with the same name is loaded automatically; otherwise lyrics are looked up on lrclib.net by file name (e.g. `Artist - Title.mp3`). You can also load an `.lrc` manually.
-- Run: `npm install && npm start`
-- Build the Windows exe: `npm run dist` on Windows (output in `dist/`), or run the **Build Windows exe** GitHub Action and download the artifact.
+![How to start](docs/how-to-start.png)
+
+## Download (Windows)
+
+Go to the [Releases page](https://github.com/CRSYNO/CRSYNO/releases) and download **`Syno.Music.1.0.0.exe`** (portable, no install). If Windows shows a blue "protected your PC" screen, click **More info**, then **Run anyway** (the app is not code-signed).
+
+## What you will see
+
+![Lyrics screen](docs/lyrics-screen.png)
+
+- **Top-left:** the logo, and a status line ("Lyrics synced", or "No lyrics found, click here to retry").
+- **Middle:** the lyric constellation.
+- **Bottom bar:** open a song file, load a `.lrc`, timing `-` / `+`, settings (gear), fullscreen, and what is playing.
+
+## Settings (click the gear)
+
+![Settings](docs/settings.png)
+
+Language (28), accent color, music source, lyric timing, text size, glow, motion, line style (solid, dashed, dotted, wavy, auto), line thickness, auto light-color change, starfield, logo, always on top.
+
+## Tips
+
+- **Works with** Spotify, YouTube, YouTube Music, Chrome, Edge and other players. With several tabs or apps open it picks the one that is playing; you can choose a source in Settings.
+- **Lyrics late or early?** Press `[` or `]` (0.25 s steps).
+- **Fullscreen:** press `F` or click the fullscreen button. Only the gear stays visible. **Hold ESC for about a second to exit.**
+- **Pause:** when the music pauses, the screen freezes and dims and the logo appears.
+- **No lyrics found?** Click the status text to retry, or load your own `.lrc` file.
+- Lyrics work in any language (Japanese, Chinese and Thai are split into words; Arabic, Hebrew, Persian and Urdu read right-to-left).
+
+## For developers
+
+```bash
+npm install
+npm start        # run
+npm run dist     # build the Windows exe (on Windows)
+```
+
+The **Build Syno Music exe** GitHub Action builds the `.exe`; running it manually also publishes a GitHub Release.
