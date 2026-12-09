@@ -1,6 +1,52 @@
 const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+const { spawn } = require('child_process');
+
+// Reads Windows' "now playing" (Chrome/YouTube, Spotify, Edge, etc.) via SMTC.
+const PS = `
+$ErrorActionPreference='SilentlyContinue'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$g=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1'})[0]
+function Await($t,$r){$n=$g.MakeGenericMethod($r).Invoke($null,@($t));$n.Wait(-1)|Out-Null;$n.Result}
+[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]|Out-Null
+[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties,Windows.Media.Control,ContentType=WindowsRuntime]|Out-Null
+$mgr=Await([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+while($true){
+  $s=$mgr.GetCurrentSession()
+  if($s -eq $null){ '{"none":true}' }
+  else{
+    $p=Await($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+    $tl=$s.GetTimelineProperties(); $pb=$s.GetPlaybackInfo()
+    [pscustomobject]@{
+      title=$p.Title; artist=$p.Artist; app=$s.SourceAppUserModelId;
+      playing=([int]$pb.PlaybackStatus -eq 4);
+      pos=$tl.Position.TotalSeconds; dur=$tl.EndTime.TotalSeconds;
+      updated=$tl.LastUpdatedTime.ToUnixTimeMilliseconds()
+    } | ConvertTo-Json -Compress
+  }
+  [Console]::Out.Flush(); Start-Sleep -Milliseconds 500
+}`;
+
+let ps = null;
+function startNowPlaying(win) {
+  if (process.platform !== 'win32' || ps) return;
+  const f = path.join(os.tmpdir(), 'cm-nowplaying.ps1');
+  fs.writeFileSync(f, PS);
+  ps = spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', f], { windowsHide: true });
+  let buf = '';
+  ps.stdout.on('data', d => {
+    buf += d; let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      try { win.webContents.send('now-playing', JSON.parse(line)); } catch {}
+    }
+  });
+  ps.on('exit', () => { ps = null; });
+}
+app.on('quit', () => ps && ps.kill());
+ipcMain.handle('start-now-playing', e => { startNowPlaying(BrowserWindow.fromWebContents(e.sender)); return process.platform === 'win32'; });
 
 function createWindow() {
   const win = new BrowserWindow({

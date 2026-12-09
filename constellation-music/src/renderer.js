@@ -3,6 +3,11 @@ const audio = document.getElementById('a');
 const $ = id => document.getElementById(id);
 let lines = [];           // {t, end, words:[{w,t0,t1,x,y}]}
 let curIdx = -1;
+let sysMode = false, sys = { base: 0, wall: 0, playing: false, key: '' };
+function getTime(){
+  if (!sysMode) return audio.currentTime;
+  return sys.playing ? sys.base + (Date.now() - sys.wall) / 1000 : sys.base;
+}
 
 function resize(){ cv.width = innerWidth * devicePixelRatio; cv.height = innerHeight * devicePixelRatio; }
 addEventListener('resize', () => { resize(); layout(); }); resize();
@@ -50,16 +55,22 @@ function setLyrics(text){
   $('status').textContent = lines.length ? '' : 'No synced lyrics found - use "Load .lrc"';
 }
 
-async function fetchLyrics(name){
+async function fetchLyrics(name, artist){
   $('status').textContent = 'Looking for lyrics...';
+  const clean = s => s.replace(/\(.*?\)|\[.*?\]/g, '').replace(/official\s*(music\s*)?(video|audio)|lyrics?|\bhd\b|\bhq\b|- topic/gi, '').replace(/\s+/g, ' ').trim();
   try {
-    const q = encodeURIComponent(name.replace(/[-_]/g, ' '));
-    const res = await fetch('https://lrclib.net/api/search?q=' + q);
-    const list = await res.json();
-    const hit = list.find(x => x.syncedLyrics);
-    if (hit) return setLyrics(hit.syncedLyrics);
+    let tries = [];
+    if (artist) tries.push('track_name=' + encodeURIComponent(clean(name)) + '&artist_name=' + encodeURIComponent(clean(artist)));
+    tries.push('q=' + encodeURIComponent(clean((artist ? artist + ' ' : '') + name).replace(/[-_]/g, ' ')));
+    tries.push('q=' + encodeURIComponent(clean(name).replace(/[-_]/g, ' ')));   // YouTube titles are often "Artist - Song"
+    for (const q of tries) {
+      const res = await fetch('https://lrclib.net/api/search?' + q);
+      const hit = (await res.json()).find(x => x.syncedLyrics);
+      if (hit) { setLyrics(hit.syncedLyrics); return; }
+    }
   } catch {}
-  $('status').textContent = 'No lyrics found - use "Load .lrc"';
+  lines = [];
+  $('status').textContent = 'No synced lyrics found for this track';
 }
 
 // ---------- drawing ----------
@@ -73,7 +84,7 @@ function star(x, y, r, color){
 }
 
 function frame(){
-  const d = devicePixelRatio, t = audio.currentTime;
+  const d = devicePixelRatio, t = getTime();
   ctx.setTransform(d, 0, 0, d, 0, 0);
   ctx.clearRect(0, 0, innerWidth, innerHeight);
   let idx = -1;
@@ -109,7 +120,7 @@ function frame(){
       ctx.fillText(wd.w, wd.x, wd.y + (active ? 26 : 16));
     }
   }
-  if (!audio.paused || audio.duration) $('seek').value = (t / audio.duration) * 1000 || 0;
+  if (!sysMode && (!audio.paused || audio.duration)) $('seek').value = (t / audio.duration) * 1000 || 0;
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
@@ -131,3 +142,27 @@ $('seek').oninput = e => { audio.currentTime = e.target.value / 1000 * audio.dur
 addEventListener('keydown', e => { if (e.code === 'Space') { e.preventDefault(); $('play').click(); } });
 let idle; addEventListener('mousemove', () => { document.body.classList.remove('idle'); clearTimeout(idle);
   idle = setTimeout(() => audio.paused || document.body.classList.add('idle'), 3000); });
+
+// ---------- system "Now Playing" (Spotify, YouTube in Chrome, ...) ----------
+$('np').onclick = async () => {
+  const ok = await window.api.startNowPlaying();
+  if (!ok) { $('status').textContent = 'Now Playing works on Windows only'; return; }
+  audio.pause(); sysMode = true; $('seek').style.display = 'none'; $('play').style.display = 'none';
+  $('status').textContent = 'Waiting for music... play something in Spotify or YouTube';
+};
+window.api.onNowPlaying(d => {
+  if (!sysMode) return;
+  if (d.none || !d.title) { $('title').textContent = ''; return; }
+  const now = Date.now();
+  let pos = d.pos;
+  if (d.playing && d.updated) pos += Math.max(0, Math.min(now - d.updated, 5000)) / 1000;
+  // only resync the clock if it drifted, to avoid jitter
+  if (Math.abs(getTime() - pos) > 0.35 || sys.playing !== d.playing) { sys.base = pos; sys.wall = now; }
+  sys.playing = d.playing;
+  const key = d.title + '|' + d.artist;
+  if (key !== sys.key) {
+    sys.key = key; sys.base = pos; sys.wall = now; lines = [];
+    $('title').textContent = (d.artist ? d.artist + ' - ' : '') + d.title;
+    fetchLyrics(d.title, d.artist);
+  }
+});
