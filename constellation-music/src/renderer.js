@@ -162,11 +162,15 @@ function star(x, y, r, color){
 
 const ease = x => x < 0 ? 0 : x > 1 ? 1 : 1 - Math.pow(1 - x, 3);
 const cam = { x: 0, y: 0 };
+let animT = 0;   // animation clock: stops while music is paused
 let lastNow = performance.now();
 
 function frame(){
   const now = performance.now(), dt = Math.min(0.05, (now - lastNow) / 1000); lastNow = now;
   const k = rate => 1 - Math.exp(-rate * dt);          // frame-rate independent smoothing
+  const playing = sysMode ? sys.playing : !audio.paused;
+  if (playing) animT += dt;
+  document.body.classList.toggle('paused', !playing && !!(sys.key || audio.src));
   const d = devicePixelRatio, t = getTime();
   ctx.setTransform(d, 0, 0, d, 0, 0);
   ctx.clearRect(0, 0, innerWidth, innerHeight);
@@ -183,11 +187,11 @@ function frame(){
   }
   tx *= S.motion; ty *= S.motion;
   cam.x += (tx - cam.x) * k(1.6); cam.y += (ty - cam.y) * k(1.6);
-  drawBg(now, cam);
+  drawBg(animT * 1000, cam);
 
   ctx.save(); ctx.translate(cam.x, cam.y);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  const sec = now / 1000;
+  const sec = animT;
   for (let i = 0; i < lines.length; i++) {
     const ln = lines[i], age = idx - i;
     const target = (age >= 0 && age <= 2) ? [1, 0.45, 0.16][age] : 0;
@@ -206,8 +210,20 @@ function frame(){
       const A = ln.words[a], B = ln.words[b];
       const lp = ease(B.a || 0); if (lp < 0.01) continue;
       const ax = A.x + A.dx, ay = A.y + A.dy, bx = B.x + B.dx, by = B.y + B.dy;
-      ctx.strokeStyle = `rgba(190,195,230,${0.38 * base})`; ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + (bx - ax) * lp, ay + (by - ay) * lp); ctx.stroke();
+      const ex = ax + (bx - ax) * lp, ey = ay + (by - ay) * lp;
+      const drawing = lp < 0.98;                                   // line is still being drawn: extra bright
+      ctx.save();
+      ctx.shadowColor = `rgba(${AC.r},${AC.g},${AC.b},${Math.min(1, 0.9 * base * S.glow)})`;
+      ctx.shadowBlur = (drawing ? 18 : 9) * S.glow;
+      ctx.strokeStyle = drawing ? AC.light : `rgba(205,210,245,${0.5 * base})`; ctx.lineWidth = drawing ? 2 : 1.3;
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ex, ey); ctx.stroke();
+      if (lp > 0.98 && base > 0.3) {                              // light pulse travelling along the line
+        const u = (sec * 0.45 + (a * 0.31 + b * 0.17 + i * 0.13)) % 1;
+        const px = ax + (bx - ax) * u, py = ay + (by - ay) * u;
+        ctx.shadowBlur = 14 * S.glow; ctx.fillStyle = `rgba(255,255,255,${0.85 * base})`;
+        ctx.beginPath(); ctx.arc(px, py, 1.9, 0, 6.283); ctx.fill();
+      }
+      ctx.restore();
     }
     for (const wd of ln.words) {
       const a = ease(wd.a || 0); if (a < 0.01) continue;

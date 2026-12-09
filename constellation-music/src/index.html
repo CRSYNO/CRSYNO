@@ -24,9 +24,14 @@
   .sw{display:inline-block;width:26px;height:26px;border-radius:50%;margin:0 6px 6px 0;cursor:pointer;border:2px solid transparent}
   .sw:hover{border-color:#fff} .row{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px}
   body.nobrand #brand{display:none}
+  #pz{position:fixed;inset:0;pointer-events:none;display:flex;align-items:center;justify-content:center;opacity:0;
+      background:rgba(5,6,13,.5);transition:opacity .45s ease;z-index:3}
+  #pz span{font-size:44px;letter-spacing:6px;color:rgba(255,255,255,.85);text-shadow:0 0 30px var(--accent,#ff6a4d);transform:scale(.8);transition:transform .45s ease}
+  body.paused #pz{opacity:1} body.paused #pz span{transform:scale(1)}
+  body.paused #glow{filter:saturate(.4) brightness(.7)}
 </style></head>
 <body>
-<canvas id="c"></canvas><div id="glow"></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status"></div>
+<canvas id="c"></canvas><div id="glow"></div><div id="pz"><span>&#10074;&#10074;</span></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status"></div>
 <div id="bar">
   <button id="open" data-i="open"></button>
   <button id="lrc" data-i="lrc"></button>
