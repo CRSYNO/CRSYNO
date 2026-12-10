@@ -1,0 +1,32 @@
+<!doctype html>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CRSYNO</title>
+<style>
+ body{font-family:system-ui;max-width:480px;margin:0 auto;padding:16px;background:#111;color:#eee}
+ button,input{font-size:18px;padding:12px;margin:4px 0;width:100%;box-sizing:border-box;border-radius:8px;border:0}
+ button{background:#4a7cff;color:#fff} button:disabled{opacity:.4}
+ .row{display:flex;gap:8px}.row>*{flex:1} .big{font-size:48px;text-align:center;letter-spacing:8px}
+ #status{font-size:13px;color:#9a9;white-space:pre-line} img{background:#fff;width:200px;display:block;margin:8px auto}
+ .hide{display:none}
+</style>
+<h2>CRSYNO · synced music</h2>
+<div id="home">
+ <button id="create">Host a room</button>
+ <input id="code" placeholder="Room code" inputmode="numeric" maxlength="4">
+ <button id="join">Join room</button>
+</div>
+<div id="room" class="hide">
+ <div class="big" id="roomCode"></div>
+ <img id="qr" alt="join QR">
+ <div id="hostCtl" class="hide">
+  <input type="file" id="file" accept="audio/*">
+  <button id="demo">Use demo tone track</button>
+  <div class="row"><button id="play">Play</button><button id="pause">Pause</button></div>
+  <input type="range" id="seek" min="0" max="1" step="0.1" value="0" style="width:100%">
+ </div>
+ <button id="unlock" class="hide">Tap to enable audio</button>
+ <div id="track"></div>
+ <div id="status"></div>
+</div>
+<audio id="a" preload="auto"></audio>
+<script src="app.js"></script>
