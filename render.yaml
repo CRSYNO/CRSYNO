@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: syncplay
+    runtime: node
+    plan: free
+    branch: claude/laughing-bardeen-qxz7e2
+    rootDir: web
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
