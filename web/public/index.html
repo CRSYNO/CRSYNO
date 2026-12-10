@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SyncPlay</title>
+<style>
+ body{font-family:system-ui,sans-serif;background:#111;color:#eee;max-width:420px;margin:0 auto;padding:24px;text-align:center}
+ h1{margin:8px 0 20px} button,input{font-size:18px;padding:14px;margin:6px 0;width:100%;border-radius:12px;border:0;box-sizing:border-box}
+ button{background:#7c5cff;color:#fff} button.sec{background:#2a2a2a} input{background:#222;color:#fff;text-transform:uppercase;text-align:center;letter-spacing:6px}
+ #code{font-size:48px;letter-spacing:10px;font-weight:700;margin:10px 0} #status{margin:14px 0;color:#bbb;min-height:44px}
+ .hide{display:none} input[type=file]{text-transform:none;letter-spacing:0;background:#222}
+</style></head><body>
+<h1>🎵 SyncPlay</h1>
+<div id="home">
+  <button id="btnHost">Host a party</button>
+  <p>or join a friend</p>
+  <input id="joinCode" maxlength="4" placeholder="CODE">
+  <button id="btnJoin" class="sec">Join</button>
+</div>
+<div id="room" class="hide">
+  <div>Room code</div><div id="code"></div>
+  <div id="hostUI" class="hide">
+    <input type="file" id="file" accept="audio/*">
+    <button id="btnPlay">Play</button>
+  </div>
+</div>
+<div id="status"></div>
+<audio id="audio" playsinline preload="auto"></audio>
+<script>
+const $ = (id) => document.getElementById(id);
+const audio = $('audio');
+let ws, isHost = false, code = '', offset = 0, bestRtt = Infinity, st = null, trackLoaded = null, ready = false;
+const SILENT = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
+const setStatus = (s) => ($('status').textContent = s);
+const serverNow = () => Date.now() + offset;
+
+function unlockAudio() { audio.src = SILENT; audio.play().catch(() => {}); } // needed by iOS/Chrome: must happen in a tap
+
+function connect(onOpen) {
+  ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+  ws.onopen = () => { onOpen(); syncClock(); setInterval(syncClock, 10000); setInterval(reconcile, 1500); };
+  ws.onclose = () => setStatus('Disconnected. Reload the page.');
+  ws.onmessage = (e) => handle(JSON.parse(e.data));
+}
+const send = (o) => ws.readyState === 1 && ws.send(JSON.stringify(o));
+function syncClock() { bestRtt = Infinity; for (let i = 0; i < 6; i++) setTimeout(() => send({ t: 'ping', c: Date.now() }), i * 150); }
+
+function handle(m) {
+  if (m.t === 'pong') {
+    const now = Date.now(), rtt = now - m.c;
+    if (rtt < bestRtt) { bestRtt = rtt; offset = m.s + rtt / 2 - now; }
+  } else if (m.t === 'created' || m.t === 'joined') {
+    code = m.code; $('code').textContent = code; $('home').classList.add('hide'); $('room').classList.remove('hide');
+    if (isHost) $('hostUI').classList.remove('hide');
+    setStatus(isHost ? 'Pick a song, then press Play' : 'Connected. Waiting for the host…');
+  } else if (m.t === 'error') { setStatus(m.msg); }
+  else if (m.t === 'state') {
+    st = m;
+    if (m.trackId && m.trackId !== trackLoaded) {
+      trackLoaded = m.trackId; ready = false;
+      audio.src = '/track/' + m.trackId; audio.load();
+      setStatus('Loading ' + m.name + '…');
+    }
+    if (isHost) { $('btnPlay').textContent = m.playing ? 'Pause' : 'Play'; setStatus((m.name ? m.name + ' · ' : '') + m.guests + ' listener(s) joined'); }
+    reconcile();
+  }
+}
+audio.addEventListener('canplay', () => { if (trackLoaded && !ready) { ready = true; if (!isHost && st) setStatus('Ready: ' + st.name); reconcile(); } });
+
+let timer = null;
+function reconcile() {
+  if (!st || !ready || !st.trackId) return;
+  clearTimeout(timer);
+  const refPos = st.refPos / 1000;
+  if (!st.playing) { if (!audio.paused) audio.pause(); if (Math.abs(audio.currentTime - refPos) > 0.05) audio.currentTime = refPos; return; }
+  const expected = refPos + (serverNow() - st.refServer) / 1000;
+  if (expected < 0) { audio.pause(); audio.currentTime = refPos; timer = setTimeout(reconcile, -expected * 1000); return; }
+  if (audio.duration && expected >= audio.duration) { audio.pause(); return; }
+  if (audio.paused || Math.abs(audio.currentTime - expected) > 0.08) {
+    audio.currentTime = expected;
+    if (audio.paused) audio.play().catch(() => setStatus('Tap the screen to allow sound'));
+  }
+}
+document.body.addEventListener('click', () => { if (st && st.playing && audio.paused) reconcile(); });
+
+$('btnHost').onclick = () => { unlockAudio(); isHost = true; connect(() => send({ t: 'create' })); };
+$('btnJoin').onclick = () => {
+  const c = $('joinCode').value.trim(); if (c.length < 4) return setStatus('Enter the 4-letter code');
+  unlockAudio(); connect(() => send({ t: 'join', code: c }));
+};
+$('file').onchange = async (e) => {
+  const f = e.target.files[0]; if (!f) return;
+  setStatus('Uploading ' + f.name + '…');
+  const r = await fetch('/upload?room=' + code, { method: 'POST', headers: { 'content-type': f.type || 'audio/mpeg' }, body: f });
+  if (!r.ok) return setStatus('Upload failed (max 80 MB)');
+  send({ t: 'track', name: f.name });
+};
+$('btnPlay').onclick = () => { if (!ready) return setStatus('Pick a song first'); send({ t: st && st.playing ? 'pause' : 'play' }); };
+</script></body></html>

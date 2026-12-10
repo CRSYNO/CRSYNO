@@ -21,3 +21,9 @@ phone, and all phones play it in sync.
 ## Notes / limits
 - Sync is typically within tens of ms; phones differ in audio output latency, so a small fixed offset may remain.
 - Not yet compiled or tested on a device (written without an Android SDK available) — expect small fixes on first build.
+
+## Web version (`/web`)
+Same idea in the browser: host creates a room, friends join with a 4-letter code, song plays in sync.
+```bash
+cd web && npm install && npm start    # then open http://<this-computer-ip>:3000 on every phone (same Wi-Fi / hotspot)
+```
