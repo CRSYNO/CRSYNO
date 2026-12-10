@@ -1,0 +1,25 @@
+{
+  "name": "crsyno",
+  "version": "1.0.0",
+  "description": "- 👋 Hi, I’m @CRSYNO - 👀 I’m interested in ... - 🌱 I’m currently learning ... - 💞️ I’m looking to collaborate on ... - 📫 How to reach me ...",
+  "main": "index.js",
+  "scripts": {
+    "test": "node test.js",
+    "start": "node server.js"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CRSYNO/CRSYNO.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/CRSYNO/CRSYNO/issues"
+  },
+  "homepage": "https://github.com/CRSYNO/CRSYNO#readme",
+  "dependencies": {
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.2"
+  }
+}
