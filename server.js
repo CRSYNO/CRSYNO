@@ -12,10 +12,11 @@ const UPLOADS = path.join(__dirname, 'uploads');
 fs.mkdirSync(UPLOADS, { recursive: true });
 
 const rooms = new Map(); // code -> { host, clients:Set, state }
+const pairs = new Map(); // code -> { a:ws, b:ws|null } (exactly two devices)
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css',
   '.mp3': 'audio/mpeg', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
 
-const newCode = () => { let c; do { c = String(crypto.randomInt(0, 10000)).padStart(4, '0'); } while (rooms.has(c)); return c; };
+const newCode = () => { let c; do { c = String(crypto.randomInt(0, 10000)).padStart(4, '0'); } while (rooms.has(c) || pairs.has(c)); return c; };
 const now = () => Date.now();
 
 // Serve a file honoring Range requests (needed for audio seeking on mobile Safari).
@@ -69,6 +70,27 @@ wss.on('connection', ws => {
   ws.on('message', raw => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'ping') return send(ws, { t: 'pong', c: m.c, s: now() }); // clock sync
+    // ---- dual-device pairing: exactly two devices per code ----
+    if (m.t === 'pair_create') {
+      const code = newCode();
+      pairs.set(code, { a: ws, b: null, names: { a: String(m.name || 'Device A').slice(0, 24) } });
+      ws.pairCode = code;
+      return send(ws, { t: 'pair_created', code });
+    }
+    if (m.t === 'pair_join') {
+      const p = pairs.get(m.code);
+      if (!p) return send(ws, { t: 'error', msg: 'Pair code not found' });
+      if (p.b) return send(ws, { t: 'error', msg: 'That pair is already full' });
+      p.b = ws; ws.pairCode = m.code;
+      const nameB = String(m.name || 'Device B').slice(0, 24);
+      send(p.a, { t: 'paired', code: m.code, peer: nameB });
+      return send(ws, { t: 'paired', code: m.code, peer: p.names.a });
+    }
+    if (m.t === 'pair_msg') { // relay to the other device only
+      const p = pairs.get(ws.pairCode); if (!p) return;
+      const other = p.a === ws ? p.b : p.a;
+      return other && send(other, { t: 'pair_msg', data: m.data });
+    }
     if (m.t === 'create') {
       const code = newCode();
       room = { clients: new Set([ws]), hostToken: crypto.randomBytes(8).toString('hex'),
@@ -94,6 +116,8 @@ wss.on('connection', ws => {
     broadcast(room, { t: 'state', state: s, s: now() });
   });
   ws.on('close', () => {
+    const p = pairs.get(ws.pairCode);
+    if (p) { const other = p.a === ws ? p.b : p.a; other && send(other, { t: 'peer_left' }); pairs.delete(ws.pairCode); }
     if (!room) return;
     room.clients.delete(ws);
     if (isHost && room.clients.size === 0) rooms.delete(ws.code);
