@@ -2,7 +2,13 @@ package com.crsyno.dualpair
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Handler
+import android.os.Looper
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -42,7 +48,16 @@ class MainActivity : Activity() {
     private var out: PrintWriter? = null
     private var regListener: NsdManager.RegistrationListener? = null
     private var discListener: NsdManager.DiscoveryListener? = null
-    private var secondNet: ConnectivityManager.NetworkCallback? = null
+    private lateinit var netList: LinearLayout
+    private lateinit var slotsView: TextView
+    private val slotName = arrayOfNulls<String>(2)
+    private val slotState = arrayOf("", "")
+    private val slotCb = arrayOfNulls<ConnectivityManager.NetworkCallback>(2)
+    private var nextReplace = 0
+    private lateinit var wifi: WifiManager
+    private var scanRx: BroadcastReceiver? = null
+    private val handler = Handler(Looper.getMainLooper())
+    private val scanLoop = object : Runnable { override fun run() { try { wifi.startScan() } catch (_: Exception) {}; handler.postDelayed(this, 12000) } }
     private val myName = Build.MODEL ?: "Phone"
     @Volatile private var peer = "peer"
     @Volatile private var alive = false
@@ -51,6 +66,7 @@ class MainActivity : Activity() {
         super.onCreate(b)
         nsd = getSystemService(Context.NSD_SERVICE) as NsdManager
         cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION) +
             (if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.NEARBY_WIFI_DEVICES) else emptyArray()), 1)
 
@@ -66,14 +82,18 @@ class MainActivity : Activity() {
         btn("Send") { val t = msgBox.text.toString(); if (t.isNotBlank()) { send("MSG $t"); addLog("Me: $t"); msgBox.setText("") } }
         btn("Unpair") { closeAll(); ui { status.text = "Not paired"; rtt.text = "Latency: –" } }
 
-        val dualSupported = if (Build.VERSION.SDK_INT >= 31)
-            (getSystemService(Context.WIFI_SERVICE) as WifiManager).isStaConcurrencyForLocalOnlyConnectionsSupported else false
-        root.addView(TextView(this).apply { text = "\nSecond Wi‑Fi (dual Wi‑Fi) – " + if (dualSupported) "supported ✅" else "not reported by this phone ⚠️ (may still work)" })
-        val ssid = EditText(this).apply { hint = "2nd network SSID" }; root.addView(ssid)
-        val pass = EditText(this).apply { hint = "Password"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }; root.addView(pass)
-        btn("Connect 2nd Wi‑Fi") { connectSecond(ssid.text.toString(), pass.text.toString()) }
-        log = TextView(this); root.addView(ScrollView(this).apply { addView(log) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(root)
+        val dualSupported = if (Build.VERSION.SDK_INT >= 31) wifi.isStaConcurrencyForLocalOnlyConnectionsSupported else false
+        root.addView(TextView(this).apply { textSize = 18f; setPadding(0, 30, 0, 6)
+            text = "Nearby Wi‑Fi – tap one, enter password\nDual Wi‑Fi: " + if (dualSupported) "supported ✅" else "not reported by this phone ⚠️ (may still work)" })
+        btn("Scan now") { try { wifi.startScan() } catch (_: Exception) {}; renderNets() }
+        slotsView = TextView(this).apply { text = "Wi‑Fi 1: –\nWi‑Fi 2: –"; setPadding(0, 8, 0, 8) }; root.addView(slotsView)
+        netList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; root.addView(netList)
+        log = TextView(this); root.addView(log)
+        setContentView(ScrollView(this).apply { addView(root) })
+        scanRx = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) = renderNets() }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(scanRx, IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION), Context.RECEIVER_NOT_EXPORTED)
+        else registerReceiver(scanRx, IntentFilter(WifiManager.SCAN_RESULTS_AVAILABLE_ACTION))
+        renderNets(); handler.post(scanLoop)
     }
 
     private fun ui(f: () -> Unit) = runOnUiThread(f)
@@ -151,20 +171,47 @@ class MainActivity : Activity() {
         alive = false
     }
 
-    // ---- second Wi-Fi at the same time as the current one (API 29+, local-only link) ----
-    private fun connectSecond(ssid: String, pass: String) {
-        if (Build.VERSION.SDK_INT < 29) { addLog("Needs Android 10+"); return }
-        if (ssid.isBlank()) { addLog("Enter the 2nd SSID"); return }
-        secondNet?.let { cm.unregisterNetworkCallback(it) }
-        val spec = WifiNetworkSpecifier.Builder().setSsid(ssid).apply { if (pass.isNotEmpty()) setWpa2Passphrase(pass) }.build()
-        val req = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).setNetworkSpecifier(spec).build()
-        secondNet = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(n: Network) = addLog("2nd Wi‑Fi connected: $ssid (first Wi‑Fi stays up if the phone supports dual Wi‑Fi)")
-            override fun onUnavailable() = addLog("2nd Wi‑Fi unavailable (wrong password, out of range, or phone can't run two Wi‑Fi at once)")
-            override fun onLost(n: Network) = addLog("2nd Wi‑Fi lost")
+    override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, r: IntArray) { try { wifi.startScan() } catch (_: Exception) {}; renderNets() }
+
+    // ---- auto-detected Wi-Fi list: tap -> password -> connect (two slots = two networks at once) ----
+    private fun renderNets() = ui {
+        netList.removeAllViews()
+        val res = try { wifi.scanResults } catch (e: SecurityException) { emptyList() }
+        val nets = res.filter { it.SSID.isNotBlank() }.groupBy { it.SSID }.map { (_, l) -> l.maxByOrNull { it.level }!! }
+            .sortedByDescending { it.level }.take(12)
+        if (nets.isEmpty()) netList.addView(TextView(this).apply { text = "No networks yet. Turn on Wi‑Fi and Location, allow the permission, then tap Scan now." })
+        for (n in nets) {
+            val secured = n.capabilities.contains("WPA") || n.capabilities.contains("WEP") || n.capabilities.contains("SAE")
+            val bars = "▂▄▆█".take((WifiManager.calculateSignalLevel(n.level, 4) + 1).coerceIn(1, 4))
+            netList.addView(Button(this).apply { text = "${n.SSID}   $bars ${if (secured) "🔒" else ""}"; setOnClickListener { pick(n.SSID, n.capabilities, secured) } })
         }
-        cm.requestNetwork(req, secondNet!!)
-        addLog("Connecting to $ssid…")
+    }
+
+    private fun pick(ssid: String, caps: String, secured: Boolean) {
+        if (!secured) return connectNet(ssid, "", caps)
+        val pw = EditText(this).apply { hint = "Wi‑Fi password"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD }
+        AlertDialog.Builder(this).setTitle(ssid).setView(pw)
+            .setPositiveButton("Connect") { _, _ -> connectNet(ssid, pw.text.toString(), caps) }.setNegativeButton("Cancel", null).show()
+    }
+
+    private fun updateSlots() = ui { slotsView.text = (0..1).joinToString("\n") { "Wi‑Fi ${it + 1}: ${slotName[it] ?: "–"} ${slotState[it]}" } }
+
+    private fun connectNet(ssid: String, pass: String, caps: String) {
+        if (Build.VERSION.SDK_INT < 29) { addLog("Connecting to a network from the app needs Android 10+"); return }
+        val slot = when { slotName[0] == null -> 0; slotName[1] == null -> 1; else -> nextReplace.also { nextReplace = 1 - it } }
+        slotCb[slot]?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
+        slotName[slot] = ssid; slotState[slot] = "⏳ connecting…"; updateSlots()
+        val sb = WifiNetworkSpecifier.Builder().setSsid(ssid)
+        if (pass.isNotEmpty()) { if (caps.contains("SAE") && !caps.contains("PSK")) sb.setWpa3Passphrase(pass) else sb.setWpa2Passphrase(pass) }
+        val req = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).setNetworkSpecifier(sb.build()).build()
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(n: Network) { slotState[slot] = "✅ connected"; updateSlots() }
+            override fun onUnavailable() { slotState[slot] = "❌ failed (wrong password, or phone can't hold two Wi‑Fi at once)"; updateSlots() }
+            override fun onLost(n: Network) { slotState[slot] = "⚠️ lost"; updateSlots() }
+        }
+        slotCb[slot] = cb
+        cm.requestNetwork(req, cb, 45000)
     }
 
     private fun stopDiscovery() { discListener?.let { try { nsd.stopServiceDiscovery(it) } catch (_: Exception) {} }; discListener = null }
@@ -176,5 +223,6 @@ class MainActivity : Activity() {
         try { sock?.close() } catch (_: Exception) {}
         server = null; sock = null; out = null
     }
-    override fun onDestroy() { closeAll(); secondNet?.let { cm.unregisterNetworkCallback(it) }; super.onDestroy() }
+    override fun onDestroy() { closeAll(); handler.removeCallbacks(scanLoop); scanRx?.let { unregisterReceiver(it) }
+        slotCb.forEach { cb -> cb?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} } }; super.onDestroy() }
 }
