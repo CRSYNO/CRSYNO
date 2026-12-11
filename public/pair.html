@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dual Wi‑Fi Pair</title>
+<style>
+ body{font-family:system-ui,sans-serif;background:#0f1115;color:#eee;margin:0;padding:20px;max-width:420px;margin:auto}
+ h1{font-size:1.3rem} .card{background:#1a1d24;border-radius:14px;padding:16px;margin:14px 0}
+ button,input{font-size:1rem;padding:12px;border-radius:10px;border:0;width:100%;box-sizing:border-box;margin:6px 0}
+ button{background:#3b82f6;color:#fff} button.alt{background:#2a2f3a} input{background:#2a2f3a;color:#fff}
+ .code{font-size:2.6rem;letter-spacing:.3em;text-align:center;font-weight:700}
+ .dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:#888;margin-right:6px}
+ .ok .dot{background:#22c55e}.bad .dot{background:#ef4444}.hide{display:none}
+ #log{max-height:180px;overflow:auto;font-size:.9rem} #log div{padding:3px 0} img{display:block;margin:8px auto;width:180px;background:#fff;border-radius:8px}
+ small{color:#9aa}
+</style></head><body>
+<h1>📶 Dual Wi‑Fi Pair</h1>
+<small>Pair two devices on the same Wi‑Fi. Open this page on both.</small>
+
+<div id="start" class="card">
+  <input id="name" placeholder="This device's name" maxlength="24">
+  <button id="create">Create pair (Device A)</button>
+  <input id="code" placeholder="4‑digit code" inputmode="numeric" maxlength="4">
+  <button id="join" class="alt">Join pair (Device B)</button>
+</div>
+
+<div id="waiting" class="card hide">
+  <div class="code" id="pcode"></div>
+  <img id="qr" alt="QR">
+  <small>Enter the code or scan the QR on the other device. Waiting…</small>
+</div>
+
+<div id="linked" class="card hide">
+  <div id="status" class="bad"><span class="dot"></span><span id="stext">Disconnected</span></div>
+  <div>Paired with <b id="peer"></b> · latency <b id="rtt">–</b> ms</div>
+  <div id="log"></div>
+  <input id="msg" placeholder="Send a message…">
+  <button id="send">Send</button>
+  <button id="leave" class="alt">Unpair</button>
+</div>
+<p id="err" style="color:#f87171"></p>
+<script src="pair.js"></script>
+</body></html>

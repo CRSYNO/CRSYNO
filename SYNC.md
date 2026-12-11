@@ -11,3 +11,6 @@ The host also plays from the server state, so it is treated like any other phone
 
 ## Limits (prototype)
 Songs are uploaded to the server by the host (no streaming services). Rooms are in memory. Mobile browsers need one tap to unlock audio. Bluetooth output latency isn't compensated.
+
+## Dual Wi‑Fi Pair (`/pair.html`)
+Pairs exactly two devices on the same Wi‑Fi: Device A taps "Create pair", Device B enters the 4‑digit code or scans the QR. The pair shows live link status, device‑to‑device latency (ping every 2 s) and a message box. A third device is rejected; if one side leaves, the other is told. Test: `node test-pair.js` against a running server.
