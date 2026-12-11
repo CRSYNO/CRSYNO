@@ -1,5 +1,5 @@
 # Dual Wi‑Fi Pair (Android)
-Open the `android/` folder in Android Studio (Hedgehog or newer) and press Run on two phones (Android 8+; the 2nd‑Wi‑Fi feature needs Android 10+).
+Open the `android/` folder in Android Studio (Hedgehog or newer) and press Run on two phones (Android 6+; the 2nd‑Wi‑Fi feature needs Android 10+).
 
 - **Device A**: tap *Host* → shows a 4‑digit code.
 - **Device B**: type the code → *Join*. Both phones must be on the same Wi‑Fi.
