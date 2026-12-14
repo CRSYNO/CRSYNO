@@ -27,6 +27,7 @@ Language (28), accent color, music source, lyric timing, text size, glow, motion
 ## Modes and motion
 
 - **Normal / Liquid mode:** the 💧 button in the bottom bar (or Settings) switches between the starry **Normal** look and **Liquid**, with flowing colour blobs, glossy ribbons, droplets and a liquid-glass interface.
+- **Video background mode:** click the 🎬 button (or Settings, Mode, Video background) and choose a video file from your PC. It plays behind the lyrics (muted, it pauses when the music pauses), the constellation sways and rotates while the words stay upright, and the stars turn see-through with a glow. Settings has video dimming and rotation speed.
 - **Dark / Light theme:** Settings, Theme (Auto follows Windows).
 - **React to the beat:** the screen pulses with the bass of the music. It listens to the audio your PC is playing (processed on your computer only, nothing is recorded or sent). Turn it off or change sensitivity in Settings.
 - **Text animation:** letters rise, pop, wave, drop or type in (Auto gives each word a different one).

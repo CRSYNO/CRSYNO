@@ -94,6 +94,11 @@ ipcMain.handle('open-audio', async () => {
   return { path: file, name: path.basename(base), lrc };
 });
 
+ipcMain.handle('open-video', async () => {
+  const r = await dialog.showOpenDialog({ filters: [{ name: 'Video', extensions: ['mp4', 'webm', 'mkv', 'mov', 'm4v'] }], properties: ['openFile'] });
+  return r.canceled ? null : r.filePaths[0];
+});
+
 ipcMain.handle('open-lrc', async () => {
   const r = await dialog.showOpenDialog({
     filters: [{ name: 'Lyrics', extensions: ['lrc'] }], properties: ['openFile']

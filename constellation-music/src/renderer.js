@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 let lines = [];           // {t, end, words:[{w,t0,t1,x,y}]}
 let curIdx = -1;
 // ---------- settings ----------
-const DEF = { mode: 'normal', textAnim: 'auto', theme: 'auto', mStyle: 'auto', beat: true, beatGain: 1, lineStyle: 'auto', lineW: 1.2, autoLight: false, lang: 'auto', accent: '#ff6a4d', fontScale: 1, glow: 1, motion: 1, stars: true, brand: true, onTop: false, source: 'auto' };
+const DEF = { vdim: 0.55, rspeed: 1, videoPath: '', mode: 'normal', textAnim: 'auto', theme: 'auto', mStyle: 'auto', beat: true, beatGain: 1, lineStyle: 'auto', lineW: 1.2, autoLight: false, lang: 'auto', accent: '#ff6a4d', fontScale: 1, glow: 1, motion: 1, stars: true, brand: true, onTop: false, source: 'auto' };
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('settings') || '{}'));
 let AC = {};
 const FONT = "'Segoe UI','Noto Sans','Yu Gothic UI','Microsoft YaHei UI','Malgun Gothic','Nirmala UI','Leelawadee UI',system-ui,sans-serif";
@@ -26,7 +26,7 @@ function hex2rgb(h){ const n = parseInt(h.slice(1), 16); return { r: n >> 16, g:
 // ---------- theme ----------
 let TH = {}, isLight = false;
 function applyTheme(){
-  isLight = S.theme === 'light' || (S.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches);
+  isLight = S.mode !== 'video' && (S.theme === 'light' || (S.theme === 'auto' && matchMedia('(prefers-color-scheme: light)').matches));
   document.body.classList.toggle('light', isLight);
   TH = isLight ? { star: '70,75,130', line: '50,55,110', dot: '40,40,90', node: '45,50,100', text: '25,27,55' }
                : { star: '200,205,255', line: '225,228,250', dot: '255,255,255', node: '220,225,255', text: '235,236,250' };
@@ -62,6 +62,17 @@ function beatUpdate(dt, now){
   if (flux > beat.avg * (2.0 / S.beatGain) + 0.03 && e > 0.15 && now - beat.last > 230) { beat.v = 1; beat.last = now; }
   beat.v *= Math.exp(-6.5 * dt);
 }
+const fileUrl = p => 'file:///' + p.replace(/\\/g, '/').split('/').map((s, i) => (i === 0 && /^[A-Za-z]:$/.test(s)) ? s : encodeURIComponent(s)).join('/');
+let curVid = '';
+function setVideoSrc(){
+  const v = $('vid'), want = (S.mode === 'video' && S.videoPath) ? S.videoPath : '';
+  if (want === curVid) return; curVid = want;
+  if (want) { v.src = fileUrl(want); v.onerror = () => { $('status').textContent = 'Could not play that video'; }; } else { v.removeAttribute('src'); v.load(); }
+}
+async function pickVideo(){
+  const p = await window.api.openVideo(); if (!p) return false;
+  S.videoPath = p; S.mode = 'video'; applySettings(); return true;
+}
 function setAccent(c){
   AC = { ...c, light: `rgb(${Math.round(c.r + (255 - c.r) * .3)},${Math.round(c.g + (255 - c.g) * .3)},${Math.round(c.b + (255 - c.b) * .3)})` };
   $('glow').style.boxShadow = `inset 0 0 90px 8px rgba(${c.r},${c.g},${c.b},${0.45 * S.glow})`;
@@ -74,7 +85,9 @@ function applySettings(){
   document.querySelectorAll('input[type=range]').forEach(i => i.style.accentColor = S.accent);
   document.body.classList.toggle('nobrand', !S.brand);
   window.api.setOnTop(S.onTop);
-  $('mode').value = S.mode; $('tanim').value = S.textAnim; document.body.classList.toggle('liquid', S.mode === 'liquid');
+  $('mode').value = S.mode; $('tanim').value = S.textAnim; document.body.classList.toggle('liquid', S.mode === 'liquid'); document.body.classList.toggle('video', S.mode === 'video');
+  $('vdim').value = S.vdim; $('vdv').textContent = S.vdim; $('rspeed').value = S.rspeed; $('rsv').textContent = S.rspeed;
+  $('vid').style.filter = `brightness(${1 - S.vdim}) saturate(1.15)`; setVideoSrc();
   $('theme').value = S.theme; $('mstyle').value = S.mStyle; $('beatchk').checked = S.beat; $('bgain').value = S.beatGain; $('bgv').textContent = S.beatGain;
   $('lstyle').value = S.lineStyle; $('lwidth').value = S.lineW; $('lwv').textContent = S.lineW; $('autolight').checked = S.autoLight;
   $('accent').value = S.accent; $('fscale').value = S.fontScale; $('glow2').value = S.glow; $('motion').value = S.motion;
@@ -306,8 +319,9 @@ function frame(){
   const k = rate => 1 - Math.exp(-rate * dt);          // frame-rate independent smoothing
   const playing = sysMode ? sys.playing : !audio.paused;
   beatUpdate(dt, now);
-  const BT = (S.beat ? beat.v : 0), liq = S.mode === 'liquid';
+  const BT = (S.beat ? beat.v : 0), liq = S.mode === 'liquid', vm = S.mode === 'video';
   if (playing) animT += dt;
+  if (vm) { const v = $('vid'); if (playing && v.paused) v.play().catch(() => {}); else if (!playing && !v.paused) v.pause(); }
   document.body.classList.toggle('paused', !playing && !!(sys.key || audio.src));
   if (S.autoLight) { setAccent(hsl2rgb((animT * 14) % 360)); document.documentElement.style.setProperty('--accent', AC.light); }
   const d = devicePixelRatio, t = getTime();
@@ -326,10 +340,13 @@ function frame(){
   }
   tx *= S.motion; ty *= S.motion;
   cam.x += (tx - cam.x) * k(1.6); cam.y += (ty - cam.y) * k(1.6);
-  if (liq) drawLiquidBg(animT, BT); else drawBg(animT * 1000, cam);
+  if (liq) drawLiquidBg(animT, BT); else if (!vm) drawBg(animT * 1000, cam);
 
   ctx.save(); const zoom = 1 + 0.018 * BT * S.motion;
-  ctx.translate(innerWidth / 2 + cam.x, innerHeight / 2 + cam.y); ctx.scale(zoom, zoom); ctx.translate(-innerWidth / 2, -innerHeight / 2);
+  ctx.translate(innerWidth / 2 + cam.x, innerHeight / 2 + cam.y); ctx.scale(zoom, zoom);
+  const theta = vm ? (Math.sin(animT * 0.13 * S.rspeed) * 0.42 + 0.012 * BT) : 0;       // the whole constellation sways and rotates
+  if (vm) { ctx.rotate(theta); ctx.transform(1, 0.07 * Math.sin(animT * 0.21 * S.rspeed), 0.05 * Math.cos(animT * 0.17 * S.rspeed), 1, 0, 0); }
+  ctx.translate(-innerWidth / 2, -innerHeight / 2);
   $('glow').style.opacity = 0.8 + 0.2 * BT;
   const lg = $('brand').firstChild; if (lg && lg.style) lg.style.transform = `scale(${1 + 0.16 * BT})`;
   ctx.textBaseline = 'middle';
@@ -420,10 +437,19 @@ function frame(){
         ctx.fillStyle = g; ctx.fillRect(x - R, y - R, R * 2, R * 2);
       }
       if (liq) drawDrop(x, y, (6 + 9 * s * (1 + 0.4 * BT)) * (0.4 + 0.6 * a), s > 0.5, base * a);
+      else if (vm) {                                                  // see-through glowing stars over the video
+        const rr = (6 + 6 * s * (1 + 0.45 * BT)) * (0.4 + 0.6 * a), hg = ctx.createRadialGradient(x, y, 0, x, y, rr * 4.2);
+        hg.addColorStop(0, `rgba(${AC.r},${AC.g},${AC.b},${0.5 * a * base * S.glow})`); hg.addColorStop(1, `rgba(${AC.r},${AC.g},${AC.b},0)`);
+        ctx.fillStyle = hg; ctx.fillRect(x - rr * 4.2, y - rr * 4.2, rr * 8.4, rr * 8.4);
+        ctx.save(); ctx.globalAlpha = 0.62; ctx.shadowColor = AC.light; ctx.shadowBlur = 14 * S.glow; star(x, y, rr, s > 0.5 ? AC.light : `rgba(${TH.node},${base * a})`); ctx.restore();
+      }
       else star(x, y, (5 + 5 * s * (1 + 0.45 * BT)) * (0.4 + 0.6 * a), s > 0.5 ? AC.light : `rgba(${TH.node},${base * a})`);
       ctx.font = `${s > 0.5 ? 600 : (liq ? 500 : 400)} ${(13 + 22 * s) * S.fontScale}px ${FONT}`;
       const ts = S.textAnim === 'auto' ? TEXTS[(i + wi) % TEXTS.length] : S.textAnim;
-      drawWordText(wd, x, y + (16 + 10 * s) * S.fontScale + (liq ? 8 : 0), (0.8 + 0.2 * s) * base * a, s, ts, sec, BT, liq);
+      if (vm) {                                                       // keep the words upright while the constellation turns; soft shadow so they read over video
+        ctx.save(); ctx.translate(x, y); ctx.rotate(-theta); ctx.shadowColor = 'rgba(0,0,0,.9)'; ctx.shadowBlur = 10; ctx.font = ctx.font.replace(/^(\d+) /, '600 ');
+        drawWordText(wd, 0, (16 + 10 * s) * S.fontScale, (0.85 + 0.15 * s) * base * a, s, ts, sec, BT, false); ctx.restore();
+      } else drawWordText(wd, x, y + (16 + 10 * s) * S.fontScale + (liq ? 8 : 0), (0.8 + 0.2 * s) * base * a, s, ts, sec, BT, liq);
     });
   }
   ctx.restore();
@@ -522,7 +548,13 @@ window.api.onNowPlaying(list => {
   const e = document.createElement('span'); e.className = 'sw'; e.style.background = c;
   e.onclick = () => { S.accent = c; applySettings(); }; $('sws').appendChild(e);
 });
-$('mode').onchange = e => { S.mode = e.target.value; applySettings(); };
+$('mode').onchange = async e => {
+  if (e.target.value === 'video' && !S.videoPath && !(await pickVideo())) { e.target.value = S.mode; return; }
+  S.mode = e.target.value; applySettings(); };
+$('vidbtn').onclick = async () => { if (S.mode === 'video') { S.mode = 'normal'; applySettings(); } else if (S.videoPath) { S.mode = 'video'; applySettings(); } else await pickVideo(); };
+$('pickvid').onclick = pickVideo;
+$('vdim').oninput = e => { S.vdim = parseFloat(e.target.value); applySettings(); };
+$('rspeed').oninput = e => { S.rspeed = parseFloat(e.target.value); applySettings(); };
 $('modebtn').onclick = () => { S.mode = S.mode === 'liquid' ? 'normal' : 'liquid'; applySettings(); };
 $('tanim').onchange = e => { S.textAnim = e.target.value; applySettings(); };
 $('theme').onchange = e => { S.theme = e.target.value; applySettings(); };

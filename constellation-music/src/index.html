@@ -6,6 +6,8 @@
   body.light{--bg:#f3f4fb;--fg:#1a1c2e;--btn:rgba(255,255,255,.8);--btnh:rgba(235,237,250,.95);--bd:rgba(30,35,80,.16);--panel:rgba(255,255,255,.96);--bgA:rgba(243,244,251,.6);--glass:rgba(255,255,255,.6)}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);transition:background .5s,color .5s;font-family:'Segoe UI','Noto Sans','Yu Gothic UI','Microsoft YaHei UI','Malgun Gothic','Nirmala UI','Leelawadee UI','Segoe UI Emoji',system-ui,sans-serif;overflow:hidden}
   canvas{position:fixed;inset:0;width:100%;height:100%}
+  #vid{position:fixed;inset:0;width:100%;height:100%;object-fit:cover;display:none;transition:filter .6s}
+  body.video #vid{display:block} body.video #glow{background:radial-gradient(ellipse at center,transparent 55%,rgba(0,0,0,.55))}
   #glow{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 90px 8px rgba(255,90,60,.45);transition:filter .5s}
   #bar{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);max-width:calc(100% - 36px);padding:8px 12px;display:flex;gap:8px;align-items:center;
        background:var(--glass);border:1px solid var(--bd);border-radius:30px;backdrop-filter:blur(16px) saturate(1.4);-webkit-backdrop-filter:blur(16px) saturate(1.4);
@@ -49,13 +51,14 @@
   @keyframes introTxt{from{opacity:0;letter-spacing:18px}to{opacity:1}} @keyframes introOut{to{opacity:0;visibility:hidden}}
 </style></head>
 <body>
-<div id="intro"><img src="logo.png"><b>SYNO MUSIC</b></div><canvas id="c"></canvas><div id="glow"></div><div id="hold"><span data-i="holdesc"></span><i id="holdbar"></i></div><div id="pz"><div><img src="logo.png"><span>&#10074;&#10074;</span></div></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status"></div>
+<div id="intro"><img src="logo.png"><b>SYNO MUSIC</b></div><video id="vid" muted loop playsinline></video><canvas id="c"></canvas><div id="glow"></div><div id="hold"><span data-i="holdesc"></span><i id="holdbar"></i></div><div id="pz"><div><img src="logo.png"><span>&#10074;&#10074;</span></div></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status"></div>
 <div id="bar">
   <button id="open" data-i="open"></button>
   <button id="lrc" data-i="lrc"></button>
   <button id="np" data-i="np"></button>
   <button id="offm" title="Lyrics earlier ([)">&minus;</button><span id="off" style="font-size:13px;width:46px;text-align:center">0.0s</span><button id="offp" title="Lyrics later (])">+</button>
   <button id="modebtn" title="Normal / Liquid mode">&#128167;</button>
+  <button id="vidbtn" title="Video background mode">&#127916;</button>
   <button id="gear" title="Settings">&#9881;</button>
   <button id="fs" title="Fullscreen (F)">&#x26F6;</button>
   <button id="play">Play</button>
@@ -66,7 +69,10 @@
   <h3 data-i="settings"></h3>
   <label data-i="language"></label><select id="lang"></select>
   <label data-i="mode"></label>
-  <select id="mode"><option value="normal">Normal</option><option value="liquid">Liquid</option></select>
+  <select id="mode"><option value="normal">Normal</option><option value="liquid">Liquid</option><option value="video">Video background</option></select>
+  <div class="row"><button id="pickvid" data-i="pickvideo"></button></div>
+  <label><span data-i="vdim"></span>: <span id="vdv"></span></label><input type="range" id="vdim" min="0" max="0.9" step="0.05">
+  <label><span data-i="rspeed"></span>: <span id="rsv"></span></label><input type="range" id="rspeed" min="0" max="2" step="0.1">
   <label data-i="tanim"></label>
   <select id="tanim"><option value="auto">Auto (different per word)</option><option value="rise">Rise</option><option value="pop">Pop</option><option value="wave">Wave</option><option value="drop">Drop</option><option value="typewriter">Typewriter</option><option value="none">None</option></select>
   <label data-i="theme"></label>
