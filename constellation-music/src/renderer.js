@@ -85,7 +85,7 @@ function applySettings(){
   document.querySelectorAll('input[type=range]').forEach(i => i.style.accentColor = S.accent);
   document.body.classList.toggle('nobrand', !S.brand);
   window.api.setOnTop(S.onTop);
-  $('mode').value = S.mode; $('tanim').value = S.textAnim; document.body.classList.toggle('liquid', S.mode === 'liquid'); document.body.classList.toggle('video', S.mode === 'video');
+  $('mode').value = S.mode; $('tanim').value = S.textAnim; document.body.classList.toggle('liquid', S.mode === 'liquid'); document.body.classList.toggle('video', S.mode === 'video'); if (typeof lines !== 'undefined' && lines.length && S._lm !== S.mode) { S._lm = S.mode; layout(); }
   $('vdim').value = S.vdim; $('vdv').textContent = S.vdim; $('rspeed').value = S.rspeed; $('rsv').textContent = S.rspeed;
   $('vid').style.filter = `brightness(${1 - S.vdim}) saturate(1.15)`; setVideoSrc();
   $('theme').value = S.theme; $('mstyle').value = S.mStyle; $('beatchk').checked = S.beat; $('bgain').value = S.beatGain; $('bgv').textContent = S.beatGain;
@@ -157,7 +157,7 @@ function layout(){
     let x = W * (0.2 + r() * 0.1), y = H * (0.3 + r() * 0.35);
     const n = ln.words.length, step = (W * 0.6) / Math.max(n, 1);
     const near = [...(lines[i - 1] ? lines[i - 1].words : []), ...(lines[i - 2] ? lines[i - 2].words : [])];
-    const clash = (px, py, own) => [...near, ...own].some(o => o.x !== undefined && Math.abs(o.x - px) < 110 && Math.abs(o.y - py) < 46);
+    const clash = (px, py, own) => [...near, ...own].some(o => o.x !== undefined && Math.abs(o.x - px) < (S.mode === 'bubble' ? 130 : 110) && Math.abs(o.y - py) < (S.mode === 'bubble' ? 104 : 46));
     ln.words.forEach((wd, k) => {
       let px, py;
       for (let tries = 0; tries < 25; tries++) {                 // re-roll until the word does not sit on another word
@@ -190,60 +190,75 @@ function spread(plain, dur){                                          // no time
   const total = dur > 0 ? dur : 200, start = Math.min(12, total * 0.06), step = (total - start - 6) / Math.max(1, ls.length);
   return ls.map((l, i) => fmtTs(start + i * step) + l).join('\n');
 }
-async function fetchLyrics(name, artist, dur, retry = 0){
-  lastTrack = { name, artist, dur };
+async function fetchLyrics(name, artist, dur, retry = 0, manual = false){
   const token = ++fetchToken, enc = encodeURIComponent, key = (artist + '|' + name).toLowerCase();
-  const cached = cacheGet(key);
+  if (!manual) lastTrack = { name, artist, dur, origKey: key };
+  const cached = !manual && cacheGet(key);
   if (cached) { setLyrics(cached); $('status').textContent = t_('synced'); return; }
   $('status').textContent = retry ? t_('finding') + ' (' + retry + ')' : t_('finding');
   const clean = s => (s || '')
-    .replace(/\(.*?\)|\[.*?\]|\{.*?\}/g, ' ')
-    .replace(/\s[-\u2013\u2014|]\s*(\d{4}\s*)?(remaster(ed)?|live|remix|radio edit|single version|acoustic|explicit|clean).*$/i, '')
+    .replace(/\(.*?\)|\[.*?\]|\{.*?\}|【.*?】/g, ' ')
+    .replace(/\s[-–—|]\s*(\d{4}\s*)?(remaster(ed)?|live|remix|radio edit|single version|acoustic|explicit|clean|full song|full video|video song|lyrical|lyric video|audio).*$/i, '')
     .replace(/\b(feat|ft|featuring)\.?\s.*$/i, '')
-    .replace(/official\s*(music\s*)?(video|audio)|lyric\s*video|lyrics?|\bhd\b|\bhq\b|\b4k\b|\bmv\b|\s-\sTopic|\s*VEVO/gi, '')
+    .replace(/official\s*(music\s*)?(video|audio|lyric video)|lyric\s*video|lyrical\s*video|video\s*song|full\s*(video|song)|lyrics?|\bhd\b|\bhq\b|\b4k\b|\bmv\b|\s-\sTopic|\s*VEVO/gi, '')
+    .replace(/[\s\-\u2013\u2014|\u00b7\u2022:,]+$/g, '').replace(/^[\s\-\u2013\u2014|\u00b7\u2022:,]+/g, '')
     .replace(/\s+/g, ' ').trim();
   const n = clean(name), a = clean(artist).split(/\s*(?:,|&| x |;)\s*/i)[0];
-  const parts = n.split(/\s[-\u2013\u2014]\s/);                       // YouTube: "Artist - Song"
-  const combos = [];                                                  // [artist, track] guesses
-  if (a) combos.push([a, n]);
-  if (parts.length >= 2) combos.push([parts[0], parts.slice(1).join(' ')]);
-  if (a && parts.length >= 2) combos.push([a, parts.slice(1).join(' ')]);
-  const tries = combos.map(([ar, tr]) => 'track_name=' + enc(tr) + '&artist_name=' + enc(ar));
-  tries.push('q=' + enc((a + ' ' + n).trim()), 'q=' + enc(n));
-  const found = (lrc, plainText) => { /* returns true when something was shown */
-    if (lrc) { setLyrics(lrc); cacheSet(key, lrc); $('status').textContent = t_('synced'); return true; }
-    return false; };
-  let plain = null;
-  // 1) exact match (best timing)
-  for (const [ar, tr] of combos) {
-    const o = await window.api.fetchJson('https://lrclib.net/api/get?artist_name=' + enc(ar) + '&track_name=' + enc(tr) + (dur > 0 ? '&duration=' + Math.round(dur) : ''));
-    if (token !== fetchToken) return;
-    if (o && o.syncedLyrics && found(o.syncedLyrics)) return;
-    if (o && o.plainLyrics && !plain) plain = o.plainLyrics;
+  // YouTube titles come as "Artist - Song", "Song | Artist", "Song - Movie | Singer", "Artist 「Song」"...
+  const segs = n.split(/\s*[-–—|·•:]\s*|[「」『』《》“”"]/).map(s => s.trim()).filter(s => s.length > 1);
+  const combos = [], seen = new Set(), add = (ar, tr) => { const k = (ar + '|' + tr).toLowerCase(); if (tr && !seen.has(k)) { seen.add(k); combos.push([ar, tr]); } };
+  if (a) add(a, n);
+  if (segs.length >= 2) {
+    add(segs[0], segs[1]); add(segs[1], segs[0]);
+    for (let j = 2; j < Math.min(segs.length, 4); j++) { add(segs[j], segs[0]); add(segs[0], segs[j]); }      // "Song | Movie | Singer"
+    if (a) { add(a, segs[0]); add(a, segs[1]); }
   }
-  // 2) searches
-  for (const q of tries) {
-    const list = await window.api.searchLyrics(q);
-    if (token !== fetchToken) return;
-    const synced = list.filter(x => x.syncedLyrics);
+  else if (a) add(a, segs[0] || n);
+  const words = n.split(' ').slice(0, 6).join(' ');
+  const tries = combos.slice(0, 7).map(([ar, tr]) => 'track_name=' + enc(tr) + '&artist_name=' + enc(ar));
+  tries.push('q=' + enc((a + ' ' + n).trim()), 'q=' + enc(n));
+  segs.slice(0, 3).forEach(sg => tries.push('q=' + enc(a ? a + ' ' + sg : sg)));
+  tries.push('q=' + enc(words), 'track_name=' + enc(segs[0] || n));
+  const show = lrc => { setLyrics(lrc); cacheSet(key, lrc); if (lastTrack && lastTrack.origKey) cacheSet(lastTrack.origKey, lrc); $('status').textContent = t_('synced'); };
+  let plain = null;
+  // 1) exact matches and every search variant at the same time (fast), then pick the best in order of preference
+  const [gets, searches] = await Promise.all([
+    Promise.all(combos.slice(0, 6).map(([ar, tr]) => window.api.fetchJson('https://lrclib.net/api/get?artist_name=' + enc(ar) + '&track_name=' + enc(tr) + (dur > 0 ? '&duration=' + Math.round(dur) : '')))),
+    Promise.all(tries.map(q => window.api.searchLyrics(q)))
+  ]);
+  if (token !== fetchToken) return;
+  for (const o of gets) { if (o && o.syncedLyrics) { show(o.syncedLyrics); return; } if (o && o.plainLyrics && !plain) plain = o.plainLyrics; }
+  for (const list of searches) {
+    const synced = (list || []).filter(x => x.syncedLyrics);
     if (synced.length) {
       if (dur > 0) synced.sort((x, y) => Math.abs((x.duration || 0) - dur) - Math.abs((y.duration || 0) - dur));
-      if (found(synced[0].syncedLyrics)) return;
+      show(synced[0].syncedLyrics); return;
     }
-    if (!plain) { const p = list.find(x => x.plainLyrics); if (p) plain = p.plainLyrics; }
+    if (!plain) { const p = (list || []).find(x => x.plainLyrics); if (p) plain = p.plainLyrics; }
   }
-  // 3) unsynced fallbacks, timing estimated
-  if (!plain) for (const [ar, tr] of combos) {
-    const o = await window.api.fetchJson('https://api.lyrics.ovh/v1/' + enc(ar) + '/' + enc(tr));
+  // 2) unsynced fallbacks, timing estimated
+  if (!plain) {
+    const os = await Promise.all(combos.slice(0, 3).map(([ar, tr]) => window.api.fetchJson('https://api.lyrics.ovh/v1/' + enc(ar) + '/' + enc(tr))));
     if (token !== fetchToken) return;
-    if (o && o.lyrics) { plain = o.lyrics; break; }
+    const o = os.find(x => x && x.lyrics); if (o) plain = o.lyrics;
   }
   if (plain) { setLyrics(spread(plain, dur)); $('status').textContent = t_('approx'); return; }
   lines = [];
-  $('status').textContent = t_('nolyrics') + ' - ' + t_('retry');
-  if (retry < 3) setTimeout(() => { if (token === fetchToken) fetchLyrics(name, artist, dur, retry + 1); }, [8000, 20000, 45000][retry]);
+  $('status').textContent = t_('nolyrics') + ' "' + (n || name).slice(0, 40) + '" - ' + t_('search');
+  if (!manual && retry < 2) setTimeout(() => { if (token === fetchToken) fetchLyrics(name, artist, dur, retry + 1); }, [8000, 25000][retry]);
 }
-$('status').onclick = () => { if (lastTrack) fetchLyrics(lastTrack.name, lastTrack.artist, lastTrack.dur); };
+// click the status text to search by hand ("Artist - Song")
+$('status').onclick = () => {
+  const box = $('lsbox'); box.classList.toggle('on');
+  if (box.classList.contains('on') && lastTrack) { $('lsq').value = (lastTrack.artist ? lastTrack.artist + ' - ' : '') + lastTrack.name; $('lsq').focus(); $('lsq').select(); }
+};
+function manualSearch(){
+  const q = $('lsq').value.trim(); if (!q) return;
+  const m = q.split(/\s[-–—]\s/); const dur = lastTrack ? lastTrack.dur : 0;
+  $('lsbox').classList.remove('on');
+  if (m.length >= 2) fetchLyrics(m.slice(1).join(' - '), m[0], dur, 0, true); else fetchLyrics(q, '', dur, 0, true);
+}
+$('lsgo').onclick = manualSearch; $('lsq').onkeydown = e => { if (e.key === 'Enter') manualSearch(); e.stopPropagation(); };
 $('status').style.cursor = 'pointer';
 
 // ---------- drawing ----------
@@ -314,12 +329,54 @@ function drawWordText(wd, x, y, alpha, s, ts, sec, BT, liq){
   });
 }
 
+// ---------- bubble pop mode ----------
+const mini = Array.from({ length: 46 }, (_, i) => { const q = rng(i * 53 + 5); return { x: q(), p: q(), r: 3 + q() * 11, s: 0.012 + q() * 0.03, w: q() * 6 }; });
+function drawMiniBubbles(sec, BT){
+  for (const m of mini) {
+    const y = ((m.p - sec * m.s) % 1 + 1) % 1, px = (m.x + Math.sin(sec * 0.6 + m.w) * 0.02) * innerWidth, py = y * (innerHeight + 40) - 20, rr = m.r * (1 + 0.15 * BT);
+    ctx.strokeStyle = `rgba(${TH.dot},${isLight ? 0.18 : 0.2})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(px, py, rr, 0, 6.283); ctx.stroke();
+    ctx.fillStyle = `rgba(${TH.dot},${isLight ? 0.12 : 0.28})`; ctx.beginPath(); ctx.arc(px - rr * 0.35, py - rr * 0.35, rr * 0.2, 0, 6.283); ctx.fill();
+  }
+}
+function drawBubble(x, y, R, hue, al){
+  const c1 = hsl2rgb(hue % 360), c2 = hsl2rgb((hue + 70) % 360);
+  const g = ctx.createRadialGradient(x, y, R * 0.5, x, y, R);
+  g.addColorStop(0, `rgba(${c1.r},${c1.g},${c1.b},${0.04 * al})`); g.addColorStop(0.72, `rgba(${c1.r},${c1.g},${c1.b},${0.2 * al})`); g.addColorStop(1, `rgba(${c2.r},${c2.g},${c2.b},${0.7 * al})`);
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, 6.283); ctx.fill();
+  ctx.strokeStyle = `rgba(255,255,255,${0.5 * al})`; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(x, y, R - 0.8, 0, 6.283); ctx.stroke();
+  ctx.fillStyle = `rgba(255,255,255,${0.78 * al})`; ctx.beginPath(); ctx.ellipse(x - R * 0.38, y - R * 0.42, R * 0.24, R * 0.11, -0.75, 0, 6.283); ctx.fill();   // shiny highlight
+  ctx.fillStyle = `rgba(255,255,255,${0.3 * al})`; ctx.beginPath(); ctx.arc(x + R * 0.4, y + R * 0.42, R * 0.07, 0, 6.283); ctx.fill();
+}
+function drawBubbleWord(wd, wi, i, t, sec, BT, base, a, s){
+  const x = wd.px, y = wd.py, hue = rgb2hue(AC) + wi * 41 + i * 23 + sec * 14;
+  ctx.font = `${s > 0.5 ? 600 : 500} ${(15 + 14 * s) * S.fontScale}px ${FONT}`;
+  const w = ctx.measureText(wd.w).width;
+  if (t < wd.t1) wd.popAt = undefined; else if (wd.popAt === undefined && t >= wd.t1 + 0.45) wd.popAt = sec;     // the bubble pops shortly after the word is sung
+  const pp = wd.popAt === undefined ? 0 : clamp01((sec - wd.popAt) / 0.45);
+  const R = Math.max(30, w / 2 + 20) * (0.35 + 0.65 * eob(wd.a || 0)) * (1 + 0.22 * wd.s) * (1 + 0.05 * BT) * (1 + 0.03 * Math.sin(sec * 2 + wi));
+  if (wd.s > 0.05) {                                              // the bubble being sung glows
+    const gR = R * 2.2, g = ctx.createRadialGradient(x, y, R * 0.6, x, y, gR);
+    g.addColorStop(0, `rgba(${AC.r},${AC.g},${AC.b},${0.35 * wd.s * S.glow * (1 + 0.8 * BT)})`); g.addColorStop(1, `rgba(${AC.r},${AC.g},${AC.b},0)`);
+    ctx.fillStyle = g; ctx.fillRect(x - gR, y - gR, gR * 2, gR * 2);
+  }
+  if (pp < 1) drawBubble(x, y, R * (1 + 0.28 * pp), hue, base * a * (1 - pp));
+  if (pp > 0 && pp < 1) {                                         // pop: expanding ring + little droplets
+    ctx.strokeStyle = `rgba(${TH.dot},${0.6 * (1 - pp) * base})`; ctx.lineWidth = 2 * (1 - pp); ctx.beginPath(); ctx.arc(x, y, R * (1.1 + 0.9 * pp), 0, 6.283); ctx.stroke();
+    for (let q = 0; q < 10; q++) { const ang = q * 0.628 + wi, dd = R * (0.9 + 1.4 * ease(pp)), c = hsl2rgb((hue + q * 25) % 360);
+      ctx.fillStyle = `rgba(${c.r},${c.g},${c.b},${0.8 * (1 - pp) * base})`; ctx.beginPath(); ctx.arc(x + Math.cos(ang) * dd, y + Math.sin(ang) * dd, 3.2 * (1 - pp) + 0.4, 0, 6.283); ctx.fill(); }
+  }
+  ctx.save(); ctx.shadowColor = isLight ? 'rgba(255,255,255,.6)' : 'rgba(0,0,0,.45)'; ctx.shadowBlur = 5;
+  const ts = S.textAnim === 'auto' ? ['rise', 'pop', 'wave', 'drop', 'typewriter'][(i + wi) % 5] : S.textAnim;
+  drawWordText(wd, x, y, (0.9 + 0.1 * s) * base * a * (pp > 0 ? 1 - 0.35 * pp : 1), s, ts, sec, BT, false);       // the lyric sits on the bubble
+  ctx.restore();
+}
+
 function frame(){
   const now = performance.now(), dt = Math.min(0.05, (now - lastNow) / 1000); lastNow = now;
   const k = rate => 1 - Math.exp(-rate * dt);          // frame-rate independent smoothing
   const playing = sysMode ? sys.playing : !audio.paused;
   beatUpdate(dt, now);
-  const BT = (S.beat ? beat.v : 0), liq = S.mode === 'liquid', vm = S.mode === 'video';
+  const BT = (S.beat ? beat.v : 0), liq = S.mode === 'liquid', vm = S.mode === 'video', bub = S.mode === 'bubble';
   if (playing) animT += dt;
   if (vm) { const v = $('vid'); if (playing && v.paused) v.play().catch(() => {}); else if (!playing && !v.paused) v.pause(); }
   document.body.classList.toggle('paused', !playing && !!(sys.key || audio.src));
@@ -340,7 +397,8 @@ function frame(){
   }
   tx *= S.motion; ty *= S.motion;
   cam.x += (tx - cam.x) * k(1.6); cam.y += (ty - cam.y) * k(1.6);
-  if (liq) drawLiquidBg(animT, BT); else if (!vm) drawBg(animT * 1000, cam);
+  if (liq || bub) drawLiquidBg(animT, BT); else if (!vm) drawBg(animT * 1000, cam);
+  if (bub) drawMiniBubbles(animT, BT);
 
   ctx.save(); const zoom = 1 + 0.018 * BT * S.motion;
   ctx.translate(innerWidth / 2 + cam.x, innerHeight / 2 + cam.y); ctx.scale(zoom, zoom);
@@ -359,14 +417,16 @@ function frame(){
     if (ln.alpha < 0.01) continue;
     const base = ln.alpha;
     ln.words.forEach((wd, wi) => {
-      const ms = S.mStyle === 'auto' ? MOTIONS[i % MOTIONS.length] : S.mStyle, M = S.motion * (ms === 'calm' ? 0.25 : 1);
-      if (ms === 'orbit') { wd.dx = Math.cos(sec * 0.9 + wi * 1.1) * 13 * M; wd.dy = Math.sin(sec * 0.9 + wi * 1.1) * 13 * M; }
+      const ms = bub ? 'bubble' : S.mStyle === 'auto' ? MOTIONS[i % MOTIONS.length] : S.mStyle, M = S.motion * (ms === 'calm' ? 0.25 : 1);
+      if (ms === 'bubble') { wd.dx = Math.sin(sec * 0.9 + wi * 1.3 + i) * 10 * S.motion; wd.dy = Math.cos(sec * 0.7 + wi * 0.9) * 8 * S.motion; }
+      else if (ms === 'orbit') { wd.dx = Math.cos(sec * 0.9 + wi * 1.1) * 13 * M; wd.dy = Math.sin(sec * 0.9 + wi * 1.1) * 13 * M; }
       else if (ms === 'wave') { wd.dx = 0; wd.dy = Math.sin(sec * 2.2 + wd.x * 0.012) * 11 * M; }
       else if (ms === 'drift') { wd.dx = (Math.sin(sec * 0.5 + wi * 1.7) + Math.sin(sec * 0.23 + i * 2.1 + wi)) * 7 * M; wd.dy = (Math.cos(sec * 0.43 + wi * 1.3) + Math.cos(sec * 0.29 + i + wi * 2)) * 7 * M; }
       else { wd.dx = Math.sin(sec * 0.6 + i * 1.7 + wi) * 5 * M; wd.dy = Math.cos(sec * 0.5 + i + wi * 1.3) * 5 * M; }
       let bx = wd.x, by = wd.y;
       const wa = clamp01(wd.a || 0);
-      if (ms === 'burst') { const e = eob(wa); bx = ln.cx + (wd.x - ln.cx) * e; by = ln.cy + (wd.y - ln.cy) * e; }          // fly out from the middle of the line
+      if (ms === 'bubble') { by = wd.y + (1 - eob(wa)) * 140; }                                                            // bubbles float up into place
+      else if (ms === 'burst') { const e = eob(wa); bx = ln.cx + (wd.x - ln.cx) * e; by = ln.cy + (wd.y - ln.cy) * e; }          // fly out from the middle of the line
       else if (ms === 'spiral') { const e = eob(wa), ang = (1 - wa) * 2.6, vx = wd.x - ln.cx, vy = wd.y - ln.cy;           // spiral into place
         bx = ln.cx + (vx * Math.cos(ang) - vy * Math.sin(ang)) * e; by = ln.cy + (vx * Math.sin(ang) + vy * Math.cos(ang)) * e; }
       else if (ms === 'rain') { by = wd.y - (1 - eob(wa)) * 220; }                                                         // fall from above
@@ -377,6 +437,7 @@ function frame(){
       wd.s = (wd.s || 0) + ((active ? 1 : 0) - (wd.s || 0)) * k(10);
     });
     for (const [a, b] of ln.links) {
+      if (bub) break;                                               // bubbles float free, no lines
       const A = ln.words[a], Bw = ln.words[b];
       const lp = ease(Bw.a || 0); if (lp < 0.01) continue;
       const ax = A.px, ay = A.py, bx = Bw.px, by = Bw.py;
@@ -430,6 +491,7 @@ function frame(){
     ln.words.forEach((wd, wi) => {
       const a = ease(wd.a || 0); if (a < 0.01) return;
       const x = wd.px, y = wd.py, s = wd.s;
+      if (bub) { drawBubbleWord(wd, wi, i, t, sec, BT, base, a, s); return; }
       if (s > 0.02) {
         const pulse = 1 + 0.08 * Math.sin(sec * 5), R = (liq ? 115 : 80) * pulse;
         const g = ctx.createRadialGradient(x, y, 0, x, y, R);
@@ -555,7 +617,7 @@ $('vidbtn').onclick = async () => { if (S.mode === 'video') { S.mode = 'normal';
 $('pickvid').onclick = pickVideo;
 $('vdim').oninput = e => { S.vdim = parseFloat(e.target.value); applySettings(); };
 $('rspeed').oninput = e => { S.rspeed = parseFloat(e.target.value); applySettings(); };
-$('modebtn').onclick = () => { S.mode = S.mode === 'liquid' ? 'normal' : 'liquid'; applySettings(); };
+$('modebtn').onclick = () => { const c = ['normal', 'liquid', 'bubble']; S.mode = c[(c.indexOf(S.mode) + 1) % 3]; applySettings(); };
 $('tanim').onchange = e => { S.textAnim = e.target.value; applySettings(); };
 $('theme').onchange = e => { S.theme = e.target.value; applySettings(); };
 $('mstyle').onchange = e => { S.mStyle = e.target.value; applySettings(); };

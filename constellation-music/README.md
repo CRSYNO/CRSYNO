@@ -27,6 +27,7 @@ Language (28), accent color, music source, lyric timing, text size, glow, motion
 ## Modes and motion
 
 - **Normal / Liquid mode:** the 💧 button in the bottom bar (or Settings) switches between the starry **Normal** look and **Liquid**, with flowing colour blobs, glossy ribbons, droplets and a liquid-glass interface.
+- **Bubble pop mode:** the 💧 button cycles Normal, Liquid and Bubble pop. Each word floats up on a shiny soap bubble with the lyric on it; the bubble glows while the word is sung and pops afterwards.
 - **Video background mode:** click the 🎬 button (or Settings, Mode, Video background) and choose a video file from your PC. It plays behind the lyrics (muted, it pauses when the music pauses), the constellation sways and rotates while the words stay upright, and the stars turn see-through with a glow. Settings has video dimming and rotation speed.
 - **Dark / Light theme:** Settings, Theme (Auto follows Windows).
 - **React to the beat:** the screen pulses with the bass of the music. It listens to the audio your PC is playing (processed on your computer only, nothing is recorded or sent). Turn it off or change sensitivity in Settings.
@@ -40,7 +41,7 @@ Language (28), accent color, music source, lyric timing, text size, glow, motion
 - **Lyrics late or early?** Press `[` or `]` (0.25 s steps).
 - **Fullscreen:** press `F` or click the fullscreen button. Only the gear stays visible. **Hold ESC for about a second to exit.**
 - **Pause:** when the music pauses, the screen freezes and dims and the logo appears.
-- **No lyrics found?** Click the status text to retry, or load your own `.lrc` file.
+- **No lyrics found?** Click the status text at the top-left, type `Artist - Song` and press Enter to search by hand (for YouTube videos with unusual titles). You can also load your own `.lrc` file.
 - Lyrics work in any language (Japanese, Chinese and Thai are split into words; Arabic, Hebrew, Persian and Urdu read right-to-left).
 
 ## For developers
