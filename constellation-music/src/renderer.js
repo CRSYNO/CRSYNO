@@ -682,6 +682,7 @@ window.api.onNowPlaying(list => {
   const src = friendly(d.app).split(' (')[0];
   // "updated" can be missing/garbage for some sources: only trust it when it is sane
   const upd = (d.updated > now - 3600000 && d.updated <= now + 5000) ? d.updated : now;
+  lastD = { d, upd };
   const raw = d.pos + '|' + d.updated + '|' + d.playing;
   const fresh = raw !== prevRaw; prevRaw = raw;                       // the source gave us new timing info
   const reported = d.pos + (d.playing ? Math.max(0, now - upd) / 1000 : 0);
@@ -735,6 +736,16 @@ $('reset').onclick = () => { S = Object.assign({}, DEF); setOffset(0); applySett
 applySettings();
 
 // ---------- offset, fullscreen, shortcuts, auto start ----------
+let lastD = null;
+// Sync button: read the song time again from Windows and clear the manual offset
+$('syncbtn').onclick = () => {
+  if (sysMode && lastD) {
+    const now = Date.now(), { d, upd } = lastD;
+    sys.base = d.pos + (d.playing ? Math.max(0, now - upd) / 1000 : 0); sys.wall = now; sys.playing = d.playing;
+  }
+  setOffset(0);
+  const st = $('status'); st.textContent = 'Synced'; setTimeout(() => { if (st.textContent === 'Synced') st.textContent = ''; }, 1500);
+};
 $('offm').onclick = () => setOffset(offset - 0.25);
 $('offp').onclick = () => setOffset(offset + 0.25);
 let isFs = false;
