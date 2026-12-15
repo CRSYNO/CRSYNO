@@ -53,3 +53,8 @@ npm run dist     # build the Windows exe (on Windows)
 ```
 
 The **Build Syno Music exe** GitHub Action builds the `.exe`; running it manually also publishes a GitHub Release.
+
+## Pause button and English letters
+
+- **Pause / Play button**: when music is detected from Spotify / YouTube, the Pause button controls that song on Windows.
+- **Lyrics in English** (Settings): shows the *same words* written in English letters (for example Tamil, Hindi, Arabic), below the lyrics or instead of them. "English meaning" gives a translation instead. This uses a free online service, so it needs internet and quality can vary.

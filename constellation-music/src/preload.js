@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   onNpError: cb => ipcRenderer.on('np-error', (_, d) => cb(d)),
   setFullscreen: v => ipcRenderer.invoke('set-fullscreen', v),
   onFullscreen: cb => ipcRenderer.on('fullscreen', (_, v) => cb(v)),
+  mediaControl: (a, app, title) => ipcRenderer.invoke('media-control', a, app, title),
   setOnTop: v => ipcRenderer.invoke('set-on-top', v),
   startNowPlaying: () => ipcRenderer.invoke('start-now-playing'),
   onNowPlaying: cb => ipcRenderer.on('now-playing', (_, d) => cb(d))

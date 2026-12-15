@@ -60,10 +60,40 @@ ipcMain.handle('search-lyrics', async (e, q) => {
 ipcMain.handle('fetch-json', async (e, url) => {
   try {
     const u = new URL(url);
-    if (!['lrclib.net', 'api.lyrics.ovh'].includes(u.hostname)) return null;
+    if (!['lrclib.net', 'api.lyrics.ovh', 'translate.googleapis.com', 'api.mymemory.translated.net'].includes(u.hostname)) return null;
     const r = await net.fetch(url, { headers: { 'User-Agent': 'SynoMusic/1.0' }, signal: AbortSignal.timeout(9000) });
     return r.ok ? await r.json() : null;
   } catch { return null; }
+});
+// Pause / play the app that is playing (Spotify, Chrome tab...) through the Windows media session
+const CTL = `
+param([string]$app,[string]$title,[string]$action)
+$ErrorActionPreference='Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$g=([System.WindowsRuntimeSystemExtensions].GetMethods()|?{$_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation\`1'})[0]
+function Await($t,$r){$n=$g.MakeGenericMethod($r).Invoke($null,@($t));$n.Wait(-1)|Out-Null;$n.Result}
+[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager,Windows.Media.Control,ContentType=WindowsRuntime]|Out-Null
+[Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties,Windows.Media.Control,ContentType=WindowsRuntime]|Out-Null
+$mgr=Await([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager]::RequestAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager])
+$pick=$null
+foreach($s in $mgr.GetSessions()){
+  if($s.SourceAppUserModelId -ne $app){continue}
+  $p=Await($s.TryGetMediaPropertiesAsync()) ([Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties])
+  if($p.Title -eq $title){$pick=$s;break}
+  if($pick -eq $null){$pick=$s}
+}
+if($pick -eq $null){$pick=$mgr.GetCurrentSession()}
+if($pick -eq $null){exit 2}
+switch($action){
+  'toggle'{Await($pick.TryTogglePlayPauseAsync()) ([bool])|Out-Null}
+  'pause'{Await($pick.TryPauseAsync()) ([bool])|Out-Null}
+  'play'{Await($pick.TryPlayAsync()) ([bool])|Out-Null}
+}`;
+ipcMain.handle('media-control', (e, action, appId, title) => {
+  if (process.platform !== 'win32' || !['toggle', 'pause', 'play'].includes(action)) return false;
+  const f = path.join(os.tmpdir(), 'cm-control.ps1'); fs.writeFileSync(f, CTL);
+  spawn('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', f, '-app', String(appId || ''), '-title', String(title || ''), '-action', action], { windowsHide: true });
+  return true;
 });
 app.on('quit', () => ps && ps.kill());
 ipcMain.handle('set-fullscreen', (e, v) => { BrowserWindow.fromWebContents(e.sender).setFullScreen(!!v); });

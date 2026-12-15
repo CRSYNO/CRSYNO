@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 let lines = [];           // {t, end, words:[{w,t0,t1,x,y}]}
 let curIdx = -1;
 // ---------- settings ----------
-const DEF = { vdim: 0.55, rspeed: 1, videoPath: '', mode: 'normal', textAnim: 'auto', theme: 'auto', mStyle: 'auto', beat: true, beatGain: 1, lineStyle: 'auto', lineW: 1.2, autoLight: false, lang: 'auto', accent: '#ff6a4d', fontScale: 1, glow: 1, motion: 1, stars: true, brand: true, onTop: false, source: 'auto' };
+const DEF = { trans: 'off', trShow: 'sub', vdim: 0.55, rspeed: 1, videoPath: '', mode: 'normal', textAnim: 'auto', theme: 'auto', mStyle: 'auto', beat: true, beatGain: 1, lineStyle: 'auto', lineW: 1.2, autoLight: false, lang: 'auto', accent: '#ff6a4d', fontScale: 1, glow: 1, motion: 1, stars: true, brand: true, onTop: false, source: 'auto' };
 let S = Object.assign({}, DEF, JSON.parse(localStorage.getItem('settings') || '{}'));
 let AC = {};
 const FONT = "'Segoe UI','Noto Sans','Yu Gothic UI','Microsoft YaHei UI','Malgun Gothic','Nirmala UI','Leelawadee UI',system-ui,sans-serif";
@@ -19,7 +19,7 @@ function applyLang(){
   }
   sel.value = S.lang || 'auto';
   const first = $('source').options[0]; if (first) first.textContent = t_('auto');
-  $('play').textContent = (sysMode ? '' : audio.paused) ? t_('play') : t_('pause');
+  $('play').textContent = (sysMode ? !sys.playing : audio.paused) ? t_('play') : t_('pause');
   if (!sys.key && !lines.length) $('status').textContent = t_(sysMode ? 'waiting' : 'begin');
 }
 function hex2rgb(h){ const n = parseInt(h.slice(1), 16); return { r: n >> 16, g: (n >> 8) & 255, b: n & 255 }; }
@@ -85,7 +85,7 @@ function applySettings(){
   document.querySelectorAll('input[type=range]').forEach(i => i.style.accentColor = S.accent);
   document.body.classList.toggle('nobrand', !S.brand);
   window.api.setOnTop(S.onTop);
-  $('mode').value = S.mode; $('tanim').value = S.textAnim; document.body.classList.toggle('liquid', S.mode === 'liquid'); document.body.classList.toggle('video', S.mode === 'video'); if (typeof lines !== 'undefined' && lines.length && S._lm !== S.mode) { S._lm = S.mode; layout(); }
+  $('trans').value = S.trans; $('trshow').value = S.trShow; $('mode').value = S.mode; $('tanim').value = S.textAnim; document.body.classList.toggle('liquid', S.mode === 'liquid'); document.body.classList.toggle('video', S.mode === 'video'); if (typeof lines !== 'undefined' && lines.length && S._lm !== S.mode) { S._lm = S.mode; layout(); }
   $('vdim').value = S.vdim; $('vdv').textContent = S.vdim; $('rspeed').value = S.rspeed; $('rsv').textContent = S.rspeed;
   $('vid').style.filter = `brightness(${1 - S.vdim}) saturate(1.15)`; setVideoSrc();
   $('theme').value = S.theme; $('mstyle').value = S.mStyle; $('beatchk').checked = S.beat; $('bgain').value = S.beatGain; $('bgv').textContent = S.beatGain;
@@ -129,7 +129,7 @@ function splitWords(s){
   ws = ws.map(w => w.replace(/[\p{P}\p{S}]/gu, '').toLocaleLowerCase()).filter(Boolean);
   return ws.length ? ws : [s];
 }
-function parseLrc(text){
+function parseEntries(text){
   const out = [];
   for (const raw of text.split(/\r?\n/)) {
     const m = [...raw.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
@@ -137,17 +137,19 @@ function parseLrc(text){
     if (!m.length || !txt) continue;
     for (const g of m) out.push({ t: +g[1] * 60 + +g[2], text: txt });
   }
-  out.sort((a, b) => a.t - b.t);
+  return out.sort((a, b) => a.t - b.t);
+}
+function buildLines(out){
   return out.map((l, i) => {
     const end = i + 1 < out.length ? out[i + 1].t : l.t + 4;
     const ws = splitWords(l.text);
     const dur = Math.min(end - l.t, 0.45 * ws.length + 0.8);
-    return { t: l.t, end, rtl: RTL.test(l.text), words: ws.map((w, k) => ({
+    return { t: l.t, end, text: l.text, rtl: RTL.test(l.text), words: ws.map((w, k) => ({
       w,
       t0: l.t + dur * k / ws.length, t1: l.t + dur * (k + 1) / ws.length })) };
   });
 }
-
+const parseLrc = text => buildLines(parseEntries(text));
 // seeded random so each line has a stable shape
 function rng(seed){ return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 function layout(){
@@ -175,10 +177,88 @@ function layout(){
   });
 }
 
+let entries = [], trToken = 0;
 function setLyrics(text){
-  lines = parseLrc(text); curIdx = -1; layout();
+  entries = parseEntries(text); lines = buildLines(entries); trOut = null; curIdx = -1; capIdx = -2; layout();
   $('status').textContent = lines.length ? '' : 'No synced lyrics found - use "Load .lrc"';
+  $('caption').classList.remove('on');
+  if (lines.length && S.trans !== 'off') translateLyrics();
 }
+
+// ---------- translate to English (any language) ----------
+const trGet = k => { try { return (JSON.parse(localStorage.getItem('trc') || '{}'))[k]; } catch { return null; } };
+function trSet(k, v){ try { const c = JSON.parse(localStorage.getItem('trc') || '{}'); c[k] = v; const ks = Object.keys(c); if (ks.length > 30) delete c[ks[0]]; localStorage.setItem('trc', JSON.stringify(c)); } catch {} }
+async function gtxBatch(texts){                                       // one request per ~1800 characters; maps each piece back to its line by position
+  const enc = encodeURIComponent, out = texts.map(() => ''); let lang = '', i = 0;
+  while (i < texts.length) {
+    let j = i, len = 0; while (j < texts.length && len + texts[j].length + 1 < 1800) { len += texts[j].length + 1; j++; } if (j === i) j = i + 1;
+    const chunk = texts.slice(i, j), joined = chunk.join('\n');
+    const d = await window.api.fetchJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&q=' + enc(joined));
+    if (!d || !Array.isArray(d[0])) return null;
+    lang = lang || d[2] || '';
+    const offs = []; let acc = 0; chunk.forEach(tx => { offs.push(acc); acc += tx.length + 1; });
+    let pos = 0;
+    for (const seg of d[0]) {
+      if (typeof seg[1] !== 'string') continue;
+      let li = 0; for (let q = 0; q < offs.length; q++) if (offs[q] <= pos) li = q;
+      out[i + li] += (typeof seg[0] === 'string' ? seg[0] : ''); pos += seg[1].length;
+    }
+    i = j;
+  }
+  return { out: out.map(s => s.replace(/\s+/g, ' ').trim()), lang };
+}
+async function myMemory(texts){                                       // backup translator, 5 lines at a time
+  const out = [];
+  for (let i = 0; i < texts.length; i += 5) {
+    const part = await Promise.all(texts.slice(i, i + 5).map(tx => window.api.fetchJson('https://api.mymemory.translated.net/get?langpair=Autodetect%7Cen&q=' + encodeURIComponent(tx))));
+    part.forEach((d, k) => out.push(d && d.responseData ? String(d.responseData.translatedText || '') : texts[i + k]));
+  }
+  return { out, lang: '' };
+}
+async function romanize(texts){                                       // same words, written in English letters (one line per request, 6 at a time)
+  const enc = encodeURIComponent, out = texts.map(() => ''); let next = 0, lang = '', failed = 0, nonLatin = 0;
+  const worker = async () => {
+    while (next < texts.length) {
+      const i = next++, tx = texts[i];
+      if (!/[^\u0000-\u024f\u2000-\u206f]/.test(tx)) { out[i] = tx; continue; }                  // already English letters
+      nonLatin++;
+      const d = await window.api.fetchJson('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=t&dt=rm&q=' + enc(tx));
+      if (!d || !Array.isArray(d[0])) { failed++; out[i] = tx; continue; }
+      lang = lang || d[2] || '';
+      let rom = ''; for (const seg of d[0]) if (seg && typeof seg[3] === 'string' && seg[3]) rom = seg[3];
+      out[i] = rom || tx;
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  return { out, lang, failed, nonLatin };
+}
+async function translateLyrics(){
+  const token = ++trToken, texts = entries.map(e => e.text), roman = S.trans === 'roman';
+  const key = (roman ? 'r|' : 'm|') + texts.length + '|' + texts.slice(0, 3).join('/');
+  let res = trGet(key);
+  if (!res) {
+    $('status').textContent = t_('translating');
+    res = roman ? await romanize(texts) : (await gtxBatch(texts) || await myMemory(texts));
+    if (token !== trToken) return;
+    if (res && res.out && res.out.some(Boolean) && !(res.nonLatin && res.failed === res.nonLatin)) trSet(key, res);
+  }
+  if (!res || !res.out || (roman && res.nonLatin && res.failed === res.nonLatin)) { $('status').textContent = t_('trfail'); return; }
+  if (roman && !res.nonLatin) { $('status').textContent = t_('already'); return; }
+  if (!roman && res.lang === 'en') { $('status').textContent = t_('already'); return; }
+  $('status').textContent = '';
+  trOut = res.out; applyTranslation();
+}
+let trOut = null;
+function applyTranslation(){                                          // rebuild the lyric lines for the chosen option (off / English below / replace)
+  if (!entries.length) return;
+  if (S.trans === 'off' || !trOut) lines = buildLines(entries);
+  else if (S.trShow === 'replace') lines = buildLines(entries.map((e, i) => ({ t: e.t, text: trOut[i] || e.text })));
+  else { lines = buildLines(entries); lines.forEach((ln, i) => { ln.en = trOut[i] || ''; }); }
+  capIdx = -2; layout();
+}
+const capEl = () => $('caption');
+let capIdx = -2;
+
 
 let fetchToken = 0, lastTrack = null;
 const cacheGet = k => { try { return (JSON.parse(localStorage.getItem('lyr') || '{}'))[k]; } catch { return null; } };
@@ -387,6 +467,10 @@ function frame(){
   let idx = -1;
   for (let i = 0; i < lines.length; i++) if (lines[i].t <= t) idx = i; else break;
   curIdx = idx;
+  if (idx !== capIdx) {                                                // English subtitle for the line being sung
+    capIdx = idx; const txt = (S.trans !== 'off' && S.trShow === 'sub' && idx >= 0 && lines[idx]) ? lines[idx].en : '', c = $('caption');
+    if (txt) { c.textContent = txt; c.classList.add('on'); } else c.classList.remove('on');
+  }
 
   // camera glides toward the word being sung
   let tx = 0, ty = 0;
@@ -531,7 +615,14 @@ async function openSong(){
 }
 $('open').onclick = openSong;
 $('lrc').onclick = async () => { const t = await window.api.openLrc(); if (t) setLyrics(t); };
-$('play').onclick = () => { audio.paused ? audio.play() : audio.pause(); };
+$('play').onclick = () => {
+  if (!sysMode) { audio.paused ? audio.play() : audio.pause(); return; }
+  if (!sys.key) return;
+  const now = Date.now(), cur = sys.playing ? sys.base + (now - sys.wall) / 1000 : sys.base;
+  sys.base = cur; sys.wall = now; sys.playing = !sys.playing; sys.lock = now + 1500;      // instant feedback; Windows confirms a moment later
+  $('play').textContent = t_(sys.playing ? 'pause' : 'play');
+  window.api.mediaControl('toggle', sys.app, sys.title);
+};
 audio.onplay = () => $('play').textContent = t_('pause');
 audio.onpause = () => $('play').textContent = t_('play');
 $('seek').oninput = e => { audio.currentTime = e.target.value / 1000 * audio.duration; };
@@ -544,7 +635,7 @@ $('np').onclick = async () => {
   const ok = await window.api.startNowPlaying();
   if (!ok) { $('status').textContent = t_('winonly'); return; }
   startBeatCapture();
-  audio.pause(); sysMode = true; $('seek').style.display = 'none'; $('play').style.display = 'none';
+  audio.pause(); sysMode = true; $('seek').style.display = 'none'; $('play').style.display = '';
   $('status').textContent = t_('waiting');
 };
 let lastList = '';
@@ -595,13 +686,15 @@ window.api.onNowPlaying(list => {
   const fresh = raw !== prevRaw; prevRaw = raw;                       // the source gave us new timing info
   const reported = d.pos + (d.playing ? Math.max(0, now - upd) / 1000 : 0);
   if (key !== sys.key) {
-    sys.key = key; sys.base = reported; sys.wall = now; sys.playing = d.playing; lines = [];
+    sys.key = key; sys.base = reported; sys.wall = now; sys.playing = d.playing; sys.app = d.app; sys.title = d.title; lines = []; $('play').textContent = t_(sys.playing ? 'pause' : 'play');
     $('title').textContent = (d.artist ? d.artist + ' - ' : '') + d.title + '  [' + src + ']';
     fetchLyrics(d.title, d.artist, d.dur);
     return;
   }
   const cur = sys.playing ? sys.base + (now - sys.wall) / 1000 : sys.base;
-  if (sys.playing !== d.playing) { sys.base = reported; sys.wall = now; sys.playing = d.playing; }
+  sys.app = d.app; sys.title = d.title;
+  if (sys.lock && now < sys.lock) { /* just toggled by the button: ignore the old state for a moment */ }
+  else if (sys.playing !== d.playing) { sys.base = reported; sys.wall = now; sys.playing = d.playing; $('play').textContent = t_(sys.playing ? 'pause' : 'play'); }
   else if (fresh && Math.abs(cur - reported) > 1.2) { sys.base = reported; sys.wall = now; }   // seek or real drift only
 });
 
@@ -610,6 +703,8 @@ window.api.onNowPlaying(list => {
   const e = document.createElement('span'); e.className = 'sw'; e.style.background = c;
   e.onclick = () => { S.accent = c; applySettings(); }; $('sws').appendChild(e);
 });
+$('trans').onchange = e => { S.trans = e.target.value; trOut = null; applySettings(); if (S.trans === 'off') applyTranslation(); else if (entries.length) translateLyrics(); };
+$('trshow').onchange = e => { S.trShow = e.target.value; applySettings(); if (trOut) applyTranslation(); };
 $('mode').onchange = async e => {
   if (e.target.value === 'video' && !S.videoPath && !(await pickVideo())) { e.target.value = S.mode; return; }
   S.mode = e.target.value; applySettings(); };

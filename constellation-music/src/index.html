@@ -21,6 +21,8 @@
   #brand img{width:40px;height:40px;border-radius:22%;object-fit:cover;filter:drop-shadow(0 0 8px rgba(120,130,255,.7))}
   @keyframes fadein{from{opacity:0;transform:translateY(-8px)}}
   #status{position:fixed;top:68px;left:22px;transition:opacity .5s;font-size:13px;opacity:.55}
+  #caption{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);max-width:72%;text-align:center;padding:8px 20px;border-radius:20px;background:var(--glass);backdrop-filter:blur(14px);border:1px solid var(--bd);font-size:19px;opacity:0;transition:opacity .35s;pointer-events:none;z-index:4;text-shadow:0 1px 6px rgba(0,0,0,.35)}
+  #caption.on{opacity:1} body.fs #caption{bottom:50px}
   #lsbox{position:fixed;top:92px;left:22px;display:none;gap:6px;z-index:6} #lsbox.on{display:flex}
   #lsq{width:260px;padding:8px 12px;border-radius:18px;border:1px solid var(--bd);background:var(--btn);color:var(--fg);font:inherit;font-size:13px;outline:none}
   #panel{position:fixed;top:0;right:0;bottom:0;width:300px;padding:20px;box-sizing:border-box;background:var(--panel);backdrop-filter:blur(14px);
@@ -54,6 +56,7 @@
 </style></head>
 <body>
 <div id="intro"><img src="logo.png"><b>SYNO MUSIC</b></div><video id="vid" muted loop playsinline></video><canvas id="c"></canvas><div id="glow"></div><div id="hold"><span data-i="holdesc"></span><i id="holdbar"></i></div><div id="pz"><div><img src="logo.png"><span>&#10074;&#10074;</span></div></div><div id="brand"><img src="logo.png"><span>Syno Music</span></div><div id="status"></div>
+<div id="caption"></div>
 <div id="lsbox"><input id="lsq" placeholder="Artist - Song"><button id="lsgo">Search</button></div>
 <div id="bar">
   <button id="open" data-i="open"></button>
@@ -71,6 +74,10 @@
 <div id="panel">
   <h3 data-i="settings"></h3>
   <label data-i="language"></label><select id="lang"></select>
+  <label data-i="trans"></label>
+  <select id="trans"><option value="off">Off</option><option value="roman">English letters (same words, e.g. Hindi, Tamil, Malayalam, Arabic...)</option><option value="meaning">English meaning (translation)</option></select>
+  <label data-i="trshow"></label>
+  <select id="trshow"><option value="sub">Show below the lyrics</option><option value="replace">Replace the lyrics</option></select>
   <label data-i="mode"></label>
   <select id="mode"><option value="normal">Normal</option><option value="liquid">Liquid</option><option value="video">Video background</option><option value="bubble">Bubble pop</option></select>
   <div class="row"><button id="pickvid" data-i="pickvideo"></button></div>
